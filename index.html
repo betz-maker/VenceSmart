@@ -1,0 +1,2165 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>VenceSmart · AlertStock iOS</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Phosphor Icons para iconografía limpia estilo SF Symbols -->
+  <script src="https://unpkg.com/@phosphor-icons/web"></script>
+  <!-- SheetJS (XLSX) para lectura y generación de Excel / CSV en cliente -->
+  <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['-apple-system', 'BlinkMacSystemFont', '"SF Pro Display"', '"SF Pro Text"', '"Inter"', 'system-ui', 'sans-serif'],
+          },
+          colors: {
+            ios: {
+              bg: '#F2F2F7',
+              bgDark: '#000000',
+              card: '#FFFFFF',
+              cardDark: '#1C1C1E',
+              secondaryDark: '#2C2C2E',
+              blue: '#007AFF',
+              red: '#FF3B30',
+              amber: '#FF9500',
+              green: '#34C759',
+              gray: '#8E8E93',
+              separator: '#E5E5EA',
+              separatorDark: '#38383A'
+            }
+          },
+          boxShadow: {
+            'ios-card': '0 4px 20px -2px rgba(0, 0, 0, 0.04), 0 1px 4px -1px rgba(0, 0, 0, 0.02)',
+            'ios-sheet': '0 -10px 40px rgba(0, 0, 0, 0.16)',
+            'ios-island': '0 10px 25px -5px rgba(0, 0, 0, 0.35)'
+          }
+        }
+      }
+    }
+  </script>
+  <style>
+    /* Ajustes nativos tipo iOS */
+    * {
+      -webkit-tap-highlight-color: transparent;
+      box-sizing: border-box;
+    }
+    body {
+      background-color: #F2F2F7;
+      color: #000000;
+      transition: background-color 0.25s ease, color 0.25s ease;
+      overscroll-behavior-y: none;
+    }
+    html.dark body {
+      background-color: #000000;
+      color: #FFFFFF;
+    }
+
+    /* Glassmorphism en Header fijo */
+    .ios-glass-header {
+      background-color: rgba(242, 242, 247, 0.78);
+      backdrop-filter: saturate(180%) blur(20px);
+      -webkit-backdrop-filter: saturate(180%) blur(20px);
+      border-bottom: 0.5px solid rgba(60, 60, 67, 0.15);
+    }
+    html.dark .ios-glass-header {
+      background-color: rgba(28, 28, 30, 0.78);
+      border-bottom: 0.5px solid rgba(84, 84, 88, 0.35);
+    }
+
+    /* Ocultar scrollbar en barra de filtros horizontal */
+    .no-scrollbar::-webkit-scrollbar {
+      display: none;
+    }
+    .no-scrollbar {
+      -ms-overflow-style: none;
+      scrollbar-width: none;
+    }
+
+    /* Animaciones suaves para Bottom Sheet y Dynamic Island */
+    @keyframes slideUpSheet {
+      from { transform: translateY(100%); opacity: 0.7; }
+      to { transform: translateY(0); opacity: 1; }
+    }
+    .animate-sheet-up {
+      animation: slideUpSheet 0.32s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+    }
+
+    @keyframes popIsland {
+      0% { transform: translate(-50%, -120%) scale(0.85); opacity: 0; }
+      70% { transform: translate(-50%, 6px) scale(1.02); opacity: 1; }
+      100% { transform: translate(-50%, 0) scale(1); opacity: 1; }
+    }
+    .animate-island {
+      animation: popIsland 0.38s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+    }
+
+    /* Estilo limpio para inputs tipo iOS */
+    input[type="date"]::-webkit-calendar-picker-indicator {
+      opacity: 0.65;
+      cursor: pointer;
+    }
+    html.dark input[type="date"]::-webkit-calendar-picker-indicator {
+      filter: invert(1);
+    }
+  </style>
+</head>
+<body class="antialiased selection:bg-ios-blue/20 pb-28">
+
+  <!-- Dynamic Island Notification Toast -->
+  <div id="dynamicIsland" class="fixed top-3 left-1/2 -translate-x-1/2 z-[100] hidden pointer-events-none">
+    <div class="bg-black dark:bg-zinc-900 text-white px-5 py-2.5 rounded-full shadow-ios-island border border-white/15 flex items-center gap-2.5 text-sm font-medium whitespace-nowrap">
+      <span id="islandIcon" class="flex items-center justify-center text-ios-green text-lg">
+        <i class="ph-fill ph-check-circle"></i>
+      </span>
+      <span id="islandText">Operación completada</span>
+    </div>
+  </div>
+
+  <!-- Header Fijo con Glassmorphism -->
+  <header class="sticky top-0 z-40 ios-glass-header transition-colors">
+    <div class="max-w-4xl mx-auto px-4 sm:px-6 py-3.5 flex items-center justify-between gap-3">
+      <!-- Marca y subtítulo -->
+      <div class="flex items-center gap-3 min-w-0">
+        <div class="w-10 h-10 rounded-[12px] bg-gradient-to-br from-ios-blue to-indigo-600 flex items-center justify-center text-white shadow-sm shrink-0">
+          <i class="ph-bold ph-bell-ringing text-xl"></i>
+        </div>
+        <div class="truncate">
+          <div class="flex items-center gap-2">
+            <h1 class="text-lg sm:text-xl font-bold tracking-tight truncate">VenceSmart</h1>
+            <span class="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-ios-blue/12 text-ios-blue">PEPS</span>
+          </div>
+          <p class="text-xs text-ios-gray truncate">Control inteligente de vencimientos</p>
+        </div>
+      </div>
+
+      <!-- Controles Superiores: Moneda y Modo Oscuro -->
+      <div class="flex items-center gap-2 shrink-0">
+        <!-- Selector de Moneda Estilo iOS Pill -->
+        <div class="relative flex items-center bg-black/5 dark:bg-white/10 rounded-full p-0.5 border border-black/5 dark:border-white/10">
+          <label for="currencySelect" class="sr-only">Moneda</label>
+          <select id="currencySelect" aria-label="Seleccionar moneda"
+            class="appearance-none bg-white dark:bg-ios-secondaryDark text-xs sm:text-sm font-bold text-ios-blue pl-3 pr-7 py-1.5 rounded-full shadow-sm cursor-pointer focus:outline-none">
+            <option value="Q" selected>Q · GTQ</option>
+            <option value="$">$ · USD</option>
+            <option value="MX$">MX$ · MXN</option>
+            <option value="€">€ · EUR</option>
+          </select>
+          <i class="ph-bold ph-caret-down text-[11px] text-ios-blue absolute right-2.5 pointer-events-none"></i>
+        </div>
+
+        <!-- Botón Toggle Modo Oscuro -->
+        <button id="themeToggleBtn" type="button" aria-label="Alternar modo oscuro"
+          class="w-9 h-9 rounded-full bg-black/5 dark:bg-white/10 flex items-center justify-center text-zinc-700 dark:text-zinc-200 hover:bg-black/10 dark:hover:bg-white/15 transition active:scale-95">
+          <i id="themeIcon" class="ph-bold ph-moon text-lg"></i>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Contenedor Principal -->
+  <main class="max-w-4xl mx-auto px-4 sm:px-6 pt-5 space-y-5">
+
+    <!-- Sección 1: Dashboard KPI estilo Apple Health / Wallet -->
+    <section aria-label="Indicadores clave" class="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+      <!-- KPI 1: Capital en Riesgo -->
+      <div class="bg-ios-card dark:bg-ios-cardDark rounded-[20px] p-4 sm:p-5 shadow-ios-card border border-black/[0.03] dark:border-white/[0.06] flex flex-col justify-between">
+        <div class="flex items-center justify-between mb-2">
+          <span class="text-xs font-semibold uppercase tracking-wider text-ios-amber flex items-center gap-1.5">
+            <i class="ph-fill ph-warning-circle text-base"></i>
+            Capital en Riesgo
+          </span>
+          <span class="text-[11px] font-medium px-2 py-0.5 rounded-full bg-ios-amber/15 text-ios-amber">≤ 30 días</span>
+        </div>
+        <div>
+          <div id="kpiRiskAmount" class="text-2xl sm:text-[26px] font-bold tracking-tight tabular-nums">Q 0.00</div>
+          <p id="kpiRiskSubtitle" class="text-xs text-ios-gray mt-1">0 lotes requieren atención</p>
+        </div>
+      </div>
+
+      <!-- KPI 2: Dinero Rescatado -->
+      <div class="bg-ios-card dark:bg-ios-cardDark rounded-[20px] p-4 sm:p-5 shadow-ios-card border border-black/[0.03] dark:border-white/[0.06] flex flex-col justify-between">
+        <div class="flex items-center justify-between mb-2">
+          <span class="text-xs font-semibold uppercase tracking-wider text-ios-green flex items-center gap-1.5">
+            <i class="ph-fill ph-trend-up text-base"></i>
+            Dinero Rescatado
+          </span>
+          <button id="resetRescuedBtn" type="button" title="Reiniciar contador de rescate"
+            class="text-[11px] font-medium text-ios-gray hover:text-ios-blue transition">
+            Reiniciar
+          </button>
+        </div>
+        <div>
+          <div id="kpiRescuedAmount" class="text-2xl sm:text-[26px] font-bold tracking-tight text-ios-green tabular-nums">Q 0.00</div>
+          <p id="kpiRescuedSubtitle" class="text-xs text-ios-gray mt-1">Recuperado mediante ofertas</p>
+        </div>
+      </div>
+
+      <!-- KPI 3: Resumen Visual tipo Almacenamiento iPhone -->
+      <div class="bg-ios-card dark:bg-ios-cardDark rounded-[20px] p-4 sm:p-5 shadow-ios-card border border-black/[0.03] dark:border-white/[0.06] flex flex-col justify-between">
+        <div class="flex items-center justify-between mb-2">
+          <span class="text-xs font-semibold uppercase tracking-wider text-ios-blue flex items-center gap-1.5">
+            <i class="ph-fill ph-chart-bar-horizontal text-base"></i>
+            Salud de Inventario
+          </span>
+          <span id="kpiTotalUnits" class="text-xs font-semibold text-ios-gray tabular-nums">0 uds</span>
+        </div>
+
+        <!-- Barra segmentada estilo iPhone Storage -->
+        <div class="my-2">
+          <div id="storageBar" class="w-full h-3.5 bg-black/5 dark:bg-white/10 rounded-full overflow-hidden flex gap-[2px] p-[1px]">
+            <!-- Segmentos dinámicos -->
+          </div>
+        </div>
+
+        <!-- Leyenda compacta -->
+        <div class="grid grid-cols-4 gap-1 text-[10px] font-medium text-ios-gray pt-0.5">
+          <div class="flex items-center gap-1 truncate">
+            <span class="w-2 h-2 rounded-full bg-ios-red shrink-0"></span>
+            <span id="legendCritical">0</span>
+          </div>
+          <div class="flex items-center gap-1 truncate">
+            <span class="w-2 h-2 rounded-full bg-ios-amber shrink-0"></span>
+            <span id="legendWarning">0</span>
+          </div>
+          <div class="flex items-center gap-1 truncate">
+            <span class="w-2 h-2 rounded-full bg-ios-green shrink-0"></span>
+            <span id="legendOptimal">0</span>
+          </div>
+          <div class="flex items-center gap-1 truncate">
+            <span class="w-2 h-2 rounded-full bg-zinc-500 shrink-0"></span>
+            <span id="legendExpired">0</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Sección 2: Búsqueda y Segmented Control estilo iOS -->
+    <section class="space-y-3">
+      <div class="flex flex-col sm:flex-row gap-2.5">
+        <!-- Barra de búsqueda estilo iOS Spotlight -->
+        <div class="relative flex-1">
+          <i class="ph-bold ph-magnifying-glass text-ios-gray absolute left-3.5 top-1/2 -translate-y-1/2 text-base"></i>
+          <input id="searchInput" type="search" placeholder="Buscar producto, lote o categoría..."
+            class="w-full bg-black/[0.06] dark:bg-ios-cardDark text-sm rounded-[14px] pl-10 pr-9 py-2.5 placeholder:text-ios-gray focus:outline-none focus:ring-2 focus:ring-ios-blue/50 transition" />
+          <button id="clearSearchBtn" type="button" aria-label="Limpiar búsqueda"
+            class="hidden absolute right-3 top-1/2 -translate-y-1/2 text-ios-gray hover:text-zinc-800 dark:hover:text-white">
+            <i class="ph-fill ph-x-circle text-base"></i>
+          </button>
+        </div>
+
+        <!-- Botón Principal Agregar Lote (Escritorio y Tablet) -->
+        <button id="openAddModalDesktop" type="button"
+          class="hidden sm:inline-flex items-center justify-center gap-2 bg-ios-blue hover:bg-blue-600 active:scale-[0.98] text-white font-semibold text-sm px-5 py-2.5 rounded-[14px] shadow-sm transition shrink-0">
+          <i class="ph-bold ph-plus text-base"></i>
+          <span>Agregar Lote</span>
+        </button>
+      </div>
+
+      <!-- Segmented Control Deslizable Estilo iOS -->
+      <div class="bg-black/[0.06] dark:bg-ios-cardDark p-1 rounded-[14px] flex items-center gap-1 overflow-x-auto no-scrollbar" role="tablist">
+        <button type="button" data-filter="all"
+          class="filter-tab flex-1 min-w-fit px-3.5 py-1.5 rounded-[10px] text-xs sm:text-[13px] font-semibold transition-all bg-white dark:bg-ios-secondaryDark shadow-sm text-black dark:text-white">
+          Todos <span id="count-all" class="ml-1 opacity-60">0</span>
+        </button>
+        <button type="button" data-filter="urgent"
+          class="filter-tab flex-1 min-w-fit px-3.5 py-1.5 rounded-[10px] text-xs sm:text-[13px] font-semibold transition-all text-ios-gray hover:text-black dark:hover:text-white">
+          Urgentes 🔴 <span id="count-urgent" class="ml-1 opacity-75">0</span>
+        </button>
+        <button type="button" data-filter="upcoming"
+          class="filter-tab flex-1 min-w-fit px-3.5 py-1.5 rounded-[10px] text-xs sm:text-[13px] font-semibold transition-all text-ios-gray hover:text-black dark:hover:text-white">
+          Próximos 🟡 <span id="count-upcoming" class="ml-1 opacity-75">0</span>
+        </button>
+        <button type="button" data-filter="optimal"
+          class="filter-tab flex-1 min-w-fit px-3.5 py-1.5 rounded-[10px] text-xs sm:text-[13px] font-semibold transition-all text-ios-gray hover:text-black dark:hover:text-white">
+          Óptimos 🟢 <span id="count-optimal" class="ml-1 opacity-75">0</span>
+        </button>
+        <button type="button" data-filter="expired"
+          class="filter-tab flex-1 min-w-fit px-3.5 py-1.5 rounded-[10px] text-xs sm:text-[13px] font-semibold transition-all text-ios-gray hover:text-black dark:hover:text-white">
+          Vencidos ⚫ <span id="count-expired" class="ml-1 opacity-75">0</span>
+        </button>
+      </div>
+    </section>
+
+    <!-- Sección 3: Lista de Lotes Ordenados por FIFO/PEPS -->
+    <section aria-label="Inventario por fecha de vencimiento" class="space-y-3">
+      <div class="flex items-center justify-between px-1">
+        <h2 class="text-xs font-semibold uppercase tracking-wider text-ios-gray">
+          Ordenados por vencimiento próximo (FIFO / PEPS)
+        </h2>
+        <span id="visibleCountLabel" class="text-xs font-medium text-ios-gray tabular-nums">0 productos</span>
+      </div>
+
+      <!-- Grid de tarjetas de lotes -->
+      <div id="batchesContainer" class="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+        <!-- Tarjetas generadas dinámicamente -->
+      </div>
+
+      <!-- Estado vacío elegante estilo iOS -->
+      <div id="emptyState" class="hidden bg-ios-card dark:bg-ios-cardDark rounded-[20px] p-8 text-center shadow-ios-card border border-black/[0.03] dark:border-white/[0.06]">
+        <div class="w-12 h-12 rounded-2xl bg-ios-blue/10 text-ios-blue flex items-center justify-center mx-auto mb-3 text-2xl">
+          <i class="ph-duotone ph-package"></i>
+        </div>
+        <h3 class="text-base font-bold">No hay lotes en esta vista</h3>
+        <p class="text-xs text-ios-gray mt-1 max-w-xs mx-auto">
+          Agrega un producto con su fecha de vencimiento, importa desde Excel o cambia de filtro para ver tu inventario.
+        </p>
+      </div>
+    </section>
+
+    <!-- Sección 4: Pie de Página con Respaldo, Importación Excel/CSV, Exportación y Demo -->
+    <footer class="pt-6 pb-8 border-t border-black/10 dark:border-white/10 space-y-4">
+      <div class="bg-ios-card dark:bg-ios-cardDark rounded-[20px] p-4 sm:p-5 shadow-ios-card border border-black/[0.03] dark:border-white/[0.06] space-y-4">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div>
+            <h3 class="text-sm font-bold flex items-center gap-1.5">
+              <i class="ph-fill ph-microsoft-excel-logo text-ios-green text-lg"></i>
+              Importar Inventario desde Excel o CSV
+            </h3>
+            <p class="text-xs text-ios-gray mt-0.5">
+              Carga archivos <strong class="text-zinc-700 dark:text-zinc-300">.xlsx, .xls o .csv</strong>, mapea columnas automáticamente y revisa la vista previa antes de aplicar.
+            </p>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-2">
+            <button id="downloadTemplateBtn" type="button"
+              class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-[12px] text-xs font-semibold bg-ios-green/12 text-ios-green hover:bg-ios-green/20 active:scale-95 transition">
+              <i class="ph-bold ph-file-arrow-down text-sm"></i>
+              <span>Descargar Plantilla .XLSX</span>
+            </button>
+
+            <button id="openExcelModalBtn" type="button"
+              class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-[12px] text-xs font-semibold bg-ios-blue hover:bg-blue-600 text-white shadow-sm active:scale-95 transition">
+              <i class="ph-bold ph-table text-sm"></i>
+              <span>Importar Excel / CSV</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="pt-3.5 border-t border-black/5 dark:border-white/5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <h4 class="text-xs font-bold flex items-center gap-1.5 text-zinc-700 dark:text-zinc-200">
+              <i class="ph-fill ph-cloud-arrow-down text-ios-blue text-sm"></i>
+              Respaldo y Exportación Local
+            </h4>
+            <p class="text-[11px] text-ios-gray mt-0.5">
+              Guardado automático en este dispositivo. Exporta a CSV para Excel o respalda en JSON.
+            </p>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-2">
+            <button id="exportCsvBtn" type="button"
+              class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-[12px] text-xs font-semibold bg-ios-green/12 text-ios-green hover:bg-ios-green/20 active:scale-95 transition">
+              <i class="ph-bold ph-file-xls text-sm"></i>
+              Exportar CSV (Excel)
+            </button>
+
+            <button id="exportJsonBtn" type="button"
+              class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-[12px] text-xs font-semibold bg-ios-blue/12 text-ios-blue hover:bg-ios-blue/20 active:scale-95 transition">
+              <i class="ph-bold ph-download-simple text-sm"></i>
+              Respaldo JSON
+            </button>
+
+            <label for="importJsonInput"
+              class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-[12px] text-xs font-semibold bg-black/5 dark:bg-white/10 hover:bg-black/10 dark:hover:bg-white/15 cursor-pointer active:scale-95 transition">
+              <i class="ph-bold ph-upload-simple text-sm"></i>
+              Importar JSON
+              <input id="importJsonInput" type="file" accept=".json" class="hidden" />
+            </label>
+          </div>
+        </div>
+
+        <div class="pt-3 border-t border-black/5 dark:border-white/5 flex flex-wrap items-center justify-between gap-2 text-[11px] text-ios-gray">
+          <span>VenceSmart · Listo para GitHub Pages</span>
+          <div class="flex items-center gap-3">
+            <button id="loadDemoBtn" type="button" class="hover:text-ios-blue transition underline">
+              Restaurar ejemplos
+            </button>
+            <button id="clearAllBtn" type="button" class="hover:text-ios-red transition underline">
+              Vaciar inventario
+            </button>
+          </div>
+        </div>
+      </div>
+    </footer>
+  </main>
+
+  <!-- Botón Flotante Estilo iOS para Móviles -->
+  <div class="fixed bottom-5 right-5 sm:hidden z-30">
+    <button id="openAddModalMobile" type="button" aria-label="Agregar nuevo lote"
+      class="flex items-center gap-2 bg-ios-blue text-white font-semibold text-sm pl-4 pr-5 py-3.5 rounded-full shadow-lg shadow-ios-blue/35 active:scale-95 transition">
+      <i class="ph-bold ph-plus text-lg"></i>
+      <span>Nuevo Lote</span>
+    </button>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- MODAL BOTTOM SHEET 1: CALCULADORA DE RESCATE Y PROMO                -->
+  <!-- ===================================================================== -->
+  <div id="rescueModalBackdrop" class="fixed inset-0 z-50 hidden bg-black/45 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4">
+    <div id="rescueModalSheet"
+      class="w-full sm:max-w-lg bg-ios-bg dark:bg-ios-cardDark rounded-t-[28px] sm:rounded-[28px] shadow-ios-sheet max-h-[92vh] overflow-y-auto animate-sheet-up border-t sm:border border-white/20">
+      <div class="sticky top-0 z-10 bg-ios-bg/95 dark:bg-ios-cardDark/95 backdrop-blur-md pt-2.5 pb-3 px-5 border-b border-black/5 dark:border-white/10">
+        <div class="w-10 h-1.5 bg-zinc-300 dark:bg-zinc-600 rounded-full mx-auto mb-3 sm:hidden"></div>
+        <div class="flex items-center justify-between gap-2">
+          <div>
+            <span id="rescueBadge" class="inline-block text-[11px] font-bold px-2.5 py-0.5 rounded-full mb-1 bg-ios-amber/15 text-ios-amber">
+              En 0 días
+            </span>
+            <h2 id="rescueProductTitle" class="text-lg font-bold leading-tight">Producto</h2>
+          </div>
+          <button type="button" onclick="closeRescueModal()" aria-label="Cerrar plan de rescate"
+            class="w-8 h-8 rounded-full bg-black/8 dark:bg-white/10 flex items-center justify-center text-ios-gray hover:text-black dark:hover:text-white transition">
+            <i class="ph-bold ph-x text-base"></i>
+          </button>
+        </div>
+      </div>
+
+      <div class="p-5 space-y-4">
+        <div class="grid grid-cols-3 gap-2.5 bg-white dark:bg-ios-secondaryDark rounded-[18px] p-3.5 text-center shadow-xs">
+          <div>
+            <span class="text-[11px] text-ios-gray block">Costo Base</span>
+            <strong id="rescueCostBase" class="text-sm font-bold tabular-nums">Q 0.00</strong>
+          </div>
+          <div>
+            <span class="text-[11px] text-ios-gray block">Precio Normal</span>
+            <strong id="rescueNormalPrice" class="text-sm font-bold text-ios-blue tabular-nums">Q 0.00</strong>
+          </div>
+          <div>
+            <span class="text-[11px] text-ios-gray block">Stock Lote</span>
+            <strong id="rescueAvailableQty" class="text-sm font-bold tabular-nums">0 uds</strong>
+          </div>
+        </div>
+
+        <div class="space-y-2">
+          <label class="text-xs font-semibold uppercase tracking-wider text-ios-gray">Estrategia de oferta</label>
+          <div class="grid grid-cols-4 gap-2">
+            <button type="button" data-discount="10" class="discount-preset-btn py-2.5 px-2 rounded-[14px] text-xs font-bold border transition text-center bg-white dark:bg-ios-secondaryDark border-black/10 dark:border-white/10">-10%</button>
+            <button type="button" data-discount="15" class="discount-preset-btn py-2.5 px-2 rounded-[14px] text-xs font-bold border transition text-center bg-white dark:bg-ios-secondaryDark border-ios-blue text-ios-blue ring-2 ring-ios-blue/20">-15%</button>
+            <button type="button" data-discount="25" class="discount-preset-btn py-2.5 px-2 rounded-[14px] text-xs font-bold border transition text-center bg-white dark:bg-ios-secondaryDark border-black/10 dark:border-white/10">-25%</button>
+            <button type="button" data-discount="cost" class="discount-preset-btn py-2.5 px-2 rounded-[14px] text-xs font-bold border transition text-center bg-white dark:bg-ios-secondaryDark border-black/10 dark:border-white/10">Al Costo</button>
+          </div>
+        </div>
+
+        <div class="bg-white dark:bg-ios-secondaryDark rounded-[18px] p-4 space-y-3 shadow-xs">
+          <div class="flex items-center justify-between gap-2">
+            <div>
+              <span class="text-xs text-ios-gray block">Precio sugerido de rescate</span>
+              <strong id="rescueSuggestedPrice" class="text-2xl font-extrabold text-ios-blue tabular-nums">Q 0.00</strong>
+            </div>
+            <span id="rescueMarginTag" class="text-xs font-semibold px-2.5 py-1 rounded-full bg-ios-green/15 text-ios-green">
+              +Q 0.00 ganancia/ud
+            </span>
+          </div>
+
+          <div class="pt-2.5 border-t border-black/5 dark:border-white/10 flex items-center justify-between gap-3">
+            <label for="actionQtyInput" class="text-xs font-semibold text-zinc-700 dark:text-zinc-200">Unidades a mover:</label>
+            <div class="flex items-center gap-2">
+              <button type="button" onclick="adjustActionQty(-1)" aria-label="Disminuir unidades"
+                class="w-8 h-8 rounded-full bg-black/8 dark:bg-white/10 flex items-center justify-center font-bold active:scale-95">
+                <i class="ph-bold ph-minus text-xs"></i>
+              </button>
+              <input id="actionQtyInput" type="number" min="1" value="1"
+                class="w-16 text-center bg-ios-bg dark:bg-ios-cardDark rounded-[10px] py-1.5 text-sm font-bold tabular-nums focus:outline-none focus:ring-2 focus:ring-ios-blue/50" />
+              <button type="button" onclick="adjustActionQty(1)" aria-label="Aumentar unidades"
+                class="w-8 h-8 rounded-full bg-black/8 dark:bg-white/10 flex items-center justify-center font-bold active:scale-95">
+                <i class="ph-bold ph-plus text-xs"></i>
+              </button>
+            </div>
+          </div>
+
+          <div class="flex items-center justify-between text-xs pt-1">
+            <span class="text-ios-gray">Recuperación estimada:</span>
+            <strong id="rescueTotalRecovery" class="text-sm font-extrabold text-ios-green tabular-nums">Q 0.00</strong>
+          </div>
+        </div>
+
+        <div class="space-y-2">
+          <div class="flex items-center justify-between">
+            <label for="promoMessageBox" class="text-xs font-semibold uppercase tracking-wider text-ios-gray">Mensaje para WhatsApp / Estados</label>
+            <button id="copyPromoBtn" type="button"
+              class="inline-flex items-center gap-1 text-xs font-semibold text-ios-blue hover:underline">
+              <i class="ph-bold ph-copy text-sm"></i>
+              <span>Copiar texto</span>
+            </button>
+          </div>
+          <textarea id="promoMessageBox" rows="3"
+            class="w-full bg-white dark:bg-ios-secondaryDark rounded-[14px] p-3 text-xs leading-relaxed border border-black/8 dark:border-white/10 focus:outline-none focus:ring-2 focus:ring-ios-blue/40"></textarea>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
+          <button id="confirmRescuedBtn" type="button"
+            class="py-3 px-4 rounded-[16px] bg-ios-green hover:bg-emerald-600 text-white font-bold text-sm shadow-sm active:scale-[0.99] transition flex items-center justify-center gap-2">
+            <i class="ph-bold ph-check-circle text-lg"></i>
+            <span>Marcar Rescatado</span>
+          </button>
+          <button id="confirmWasteBtn" type="button"
+            class="py-3 px-4 rounded-[16px] bg-ios-red/12 hover:bg-ios-red/20 text-ios-red font-bold text-sm active:scale-[0.99] transition flex items-center justify-center gap-2">
+            <i class="ph-bold ph-trash text-lg"></i>
+            <span>Registrar Merma</span>
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- MODAL BOTTOM SHEET 2: AGREGAR NUEVO LOTE                              -->
+  <!-- ===================================================================== -->
+  <div id="addModalBackdrop" class="fixed inset-0 z-50 hidden bg-black/45 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4">
+    <div id="addModalSheet"
+      class="w-full sm:max-w-lg bg-ios-bg dark:bg-ios-cardDark rounded-t-[28px] sm:rounded-[28px] shadow-ios-sheet max-h-[92vh] overflow-y-auto animate-sheet-up border-t sm:border border-white/20">
+      <div class="sticky top-0 z-10 bg-ios-bg/95 dark:bg-ios-cardDark/95 backdrop-blur-md pt-2.5 pb-3 px-5 border-b border-black/5 dark:border-white/10">
+        <div class="w-10 h-1.5 bg-zinc-300 dark:bg-zinc-600 rounded-full mx-auto mb-3 sm:hidden"></div>
+        <div class="flex items-center justify-between gap-2">
+          <div>
+            <span class="inline-block text-[11px] font-bold px-2.5 py-0.5 rounded-full mb-1 bg-ios-blue/12 text-ios-blue">
+              Inventario FIFO / PEPS
+            </span>
+            <h2 class="text-lg font-bold leading-tight">Agregar Nuevo Lote</h2>
+          </div>
+          <button type="button" onclick="closeAddModal()" aria-label="Cerrar modal de nuevo lote"
+            class="w-8 h-8 rounded-full bg-black/8 dark:bg-white/10 flex items-center justify-center text-ios-gray hover:text-black dark:hover:text-white transition">
+            <i class="ph-bold ph-x text-base"></i>
+          </button>
+        </div>
+      </div>
+
+      <form id="addBatchForm" class="p-5 space-y-4">
+        <div>
+          <label for="prodName" class="block text-xs font-semibold text-ios-gray mb-1">Nombre del producto *</label>
+          <input id="prodName" type="text" required placeholder="Ej. Leche Deslactosada 1L"
+            class="w-full bg-white dark:bg-ios-secondaryDark rounded-[14px] px-3.5 py-2.5 text-sm border border-black/8 dark:border-white/10 focus:outline-none focus:ring-2 focus:ring-ios-blue/50" />
+        </div>
+
+        <div>
+          <label for="prodBatch" class="block text-xs font-semibold text-ios-gray mb-1">Lote o categoría (opcional)</label>
+          <input id="prodBatch" type="text" placeholder="Ej. Lácteos · Lote L-19"
+            class="w-full bg-white dark:bg-ios-secondaryDark rounded-[14px] px-3.5 py-2.5 text-sm border border-black/8 dark:border-white/10 focus:outline-none focus:ring-2 focus:ring-ios-blue/50" />
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div>
+            <label for="prodQty" class="block text-xs font-semibold text-ios-gray mb-1">Cantidad (uds) *</label>
+            <input id="prodQty" type="number" min="1" step="1" required value="10"
+              class="w-full bg-white dark:bg-ios-secondaryDark rounded-[14px] px-3.5 py-2.5 text-sm font-semibold tabular-nums border border-black/8 dark:border-white/10 focus:outline-none focus:ring-2 focus:ring-ios-blue/50" />
+          </div>
+
+          <div>
+            <label for="prodCost" class="block text-xs font-semibold text-ios-gray mb-1">
+              Costo ud. (<span class="currency-label">Q</span>) *
+            </label>
+            <input id="prodCost" type="number" min="0" step="0.01" required placeholder="0.00"
+              class="w-full bg-white dark:bg-ios-secondaryDark rounded-[14px] px-3.5 py-2.5 text-sm font-semibold tabular-nums border border-black/8 dark:border-white/10 focus:outline-none focus:ring-2 focus:ring-ios-blue/50" />
+          </div>
+
+          <div>
+            <label for="prodPrice" class="block text-xs font-semibold text-ios-gray mb-1">
+              Precio venta (<span class="currency-label">Q</span>) *
+            </label>
+            <input id="prodPrice" type="number" min="0" step="0.01" required placeholder="0.00"
+              class="w-full bg-white dark:bg-ios-secondaryDark rounded-[14px] px-3.5 py-2.5 text-sm font-semibold text-ios-blue tabular-nums border border-black/8 dark:border-white/10 focus:outline-none focus:ring-2 focus:ring-ios-blue/50" />
+          </div>
+        </div>
+
+        <div class="space-y-2">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <label for="prodExpiry" class="text-xs font-semibold text-ios-gray">Fecha de vencimiento *</label>
+            <div class="flex items-center gap-1.5">
+              <button type="button" onclick="setQuickExpiry(3)" class="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-ios-red/12 text-ios-red hover:bg-ios-red/20 transition">+3 días</button>
+              <button type="button" onclick="setQuickExpiry(15)" class="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-ios-amber/12 text-ios-amber hover:bg-ios-amber/20 transition">+15 días</button>
+              <button type="button" onclick="setQuickExpiry(30)" class="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-ios-blue/12 text-ios-blue hover:bg-ios-blue/20 transition">+1 mes</button>
+            </div>
+          </div>
+          <input id="prodExpiry" type="date" required
+            class="w-full bg-white dark:bg-ios-secondaryDark rounded-[14px] px-3.5 py-2.5 text-sm font-semibold border border-black/8 dark:border-white/10 focus:outline-none focus:ring-2 focus:ring-ios-blue/50" />
+        </div>
+
+        <button type="submit"
+          class="w-full py-3.5 px-5 rounded-[16px] bg-ios-blue hover:bg-blue-600 text-white font-bold text-sm shadow-md shadow-ios-blue/25 active:scale-[0.99] transition flex items-center justify-center gap-2">
+          <i class="ph-bold ph-plus-circle text-lg"></i>
+          <span>Guardar en Inventario</span>
+        </button>
+      </form>
+    </div>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- MODAL BOTTOM SHEET 3: IMPORTADOR INTELIGENTE EXCEL (.XLSX/.XLS) & CSV -->
+  <!-- ===================================================================== -->
+  <div id="excelModalBackdrop" class="fixed inset-0 z-50 hidden bg-black/45 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4">
+    <div id="excelModalSheet"
+      class="w-full sm:max-w-3xl bg-ios-bg dark:bg-ios-cardDark rounded-t-[28px] sm:rounded-[28px] shadow-ios-sheet max-h-[92vh] overflow-y-auto animate-sheet-up border-t sm:border border-white/20">
+
+      <!-- Encabezado Sticky estilo iOS -->
+      <div class="sticky top-0 z-10 bg-ios-bg/95 dark:bg-ios-cardDark/95 backdrop-blur-md pt-2.5 pb-3 px-5 border-b border-black/5 dark:border-white/10">
+        <div class="w-10 h-1.5 bg-zinc-300 dark:bg-zinc-600 rounded-full mx-auto mb-3 sm:hidden"></div>
+        <div class="flex items-center justify-between gap-2">
+          <div>
+            <span class="inline-block text-[11px] font-bold px-2.5 py-0.5 rounded-full mb-1 bg-ios-green/15 text-ios-green">
+              SheetJS · .XLSX · .XLS · .CSV
+            </span>
+            <h2 class="text-lg font-bold leading-tight">Importar Inventario desde Hoja de Cálculo</h2>
+          </div>
+          <button type="button" onclick="closeExcelModal()" aria-label="Cerrar importador de Excel"
+            class="w-8 h-8 rounded-full bg-black/8 dark:bg-white/10 flex items-center justify-center text-ios-gray hover:text-black dark:hover:text-white transition">
+            <i class="ph-bold ph-x text-base"></i>
+          </button>
+        </div>
+      </div>
+
+      <div class="p-5 space-y-5">
+        <!-- Paso 1: Zona de Carga / Arrastrar y Soltar + Descarga de Plantilla -->
+        <div class="space-y-2.5">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <label class="text-xs font-semibold uppercase tracking-wider text-ios-gray">
+              1. Selecciona o arrastra tu archivo
+            </label>
+            <button type="button" onclick="downloadExcelTemplate()"
+              class="inline-flex items-center gap-1 text-xs font-semibold text-ios-blue hover:underline">
+              <i class="ph-bold ph-file-arrow-down text-sm"></i>
+              <span>Bajar plantilla .xlsx con ejemplos</span>
+            </button>
+          </div>
+
+          <div id="excelDropZone"
+            class="relative border-2 border-dashed border-black/15 dark:border-white/15 hover:border-ios-blue dark:hover:border-ios-blue bg-white dark:bg-ios-secondaryDark/70 rounded-[20px] p-6 text-center transition cursor-pointer">
+            <input id="excelFileInput" type="file" accept=".xlsx,.xls,.csv" class="hidden" />
+            <div class="w-12 h-12 rounded-2xl bg-ios-green/12 text-ios-green flex items-center justify-center mx-auto mb-2.5 text-2xl">
+              <i class="ph-duotone ph-file-xls"></i>
+            </div>
+            <p class="text-sm font-bold">
+              Toca para elegir un archivo o arrástralo aquí
+            </p>
+            <p class="text-xs text-ios-gray mt-1">
+              Formatos soportados: Excel (.xlsx, .xls) y CSV (.csv) · Procesamiento local seguro
+            </p>
+            <div id="excelFileMeta" class="hidden mt-3 inline-flex items-center gap-2 px-3 py-1 rounded-full bg-ios-blue/10 text-ios-blue text-xs font-semibold">
+              <i class="ph-fill ph-check-circle"></i>
+              <span id="excelFileNameText">archivo.xlsx</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Paso 2: Mapeo Inteligente de Columnas (Visible al cargar archivo) -->
+        <div id="excelMappingSection" class="hidden space-y-3">
+          <div class="flex items-center justify-between">
+            <label class="text-xs font-semibold uppercase tracking-wider text-ios-gray">
+              2. Mapeo de columnas (Automático + Ajustable)
+            </label>
+            <span id="autoMapBadge" class="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-ios-blue/12 text-ios-blue">
+              Detección automática aplicada
+            </span>
+          </div>
+
+          <div class="bg-white dark:bg-ios-secondaryDark rounded-[18px] p-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 shadow-xs">
+            <div>
+              <label for="mapNameSelect" class="block text-[11px] font-semibold text-ios-gray mb-1">Producto / Nombre *</label>
+              <select id="mapNameSelect" class="excel-map-select w-full bg-ios-bg dark:bg-ios-cardDark rounded-[12px] px-3 py-2 text-xs font-semibold border border-black/10 dark:border-white/10 focus:outline-none focus:ring-2 focus:ring-ios-blue/50"></select>
+            </div>
+
+            <div>
+              <label for="mapQtySelect" class="block text-[11px] font-semibold text-ios-gray mb-1">Cantidad / Stock *</label>
+              <select id="mapQtySelect" class="excel-map-select w-full bg-ios-bg dark:bg-ios-cardDark rounded-[12px] px-3 py-2 text-xs font-semibold border border-black/10 dark:border-white/10 focus:outline-none focus:ring-2 focus:ring-ios-blue/50"></select>
+            </div>
+
+            <div>
+              <label for="mapExpirySelect" class="block text-[11px] font-semibold text-ios-gray mb-1">Fecha Vencimiento *</label>
+              <select id="mapExpirySelect" class="excel-map-select w-full bg-ios-bg dark:bg-ios-cardDark rounded-[12px] px-3 py-2 text-xs font-semibold border border-black/10 dark:border-white/10 focus:outline-none focus:ring-2 focus:ring-ios-blue/50"></select>
+            </div>
+
+            <div>
+              <label for="mapCostSelect" class="block text-[11px] font-semibold text-ios-gray mb-1">Costo Unitario</label>
+              <select id="mapCostSelect" class="excel-map-select w-full bg-ios-bg dark:bg-ios-cardDark rounded-[12px] px-3 py-2 text-xs font-semibold border border-black/10 dark:border-white/10 focus:outline-none focus:ring-2 focus:ring-ios-blue/50"></select>
+            </div>
+
+            <div>
+              <label for="mapPriceSelect" class="block text-[11px] font-semibold text-ios-gray mb-1">Precio Venta / Normal</label>
+              <select id="mapPriceSelect" class="excel-map-select w-full bg-ios-bg dark:bg-ios-cardDark rounded-[12px] px-3 py-2 text-xs font-semibold border border-black/10 dark:border-white/10 focus:outline-none focus:ring-2 focus:ring-ios-blue/50"></select>
+            </div>
+
+            <div>
+              <label for="mapBatchSelect" class="block text-[11px] font-semibold text-ios-gray mb-1">Lote / Categoría</label>
+              <select id="mapBatchSelect" class="excel-map-select w-full bg-ios-bg dark:bg-ios-cardDark rounded-[12px] px-3 py-2 text-xs font-semibold border border-black/10 dark:border-white/10 focus:outline-none focus:ring-2 focus:ring-ios-blue/50"></select>
+            </div>
+          </div>
+        </div>
+
+        <!-- Paso 3: Vista Previa, Validación y Modo de Importación -->
+        <div id="excelPreviewSection" class="hidden space-y-3">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <label class="text-xs font-semibold uppercase tracking-wider text-ios-gray">
+              3. Vista previa y validación de filas
+            </label>
+            <div id="excelValidationSummary" class="flex flex-wrap items-center gap-1.5 text-xs font-semibold">
+              <!-- Badges dinámicos de filas válidas / advertencias -->
+            </div>
+          </div>
+
+          <!-- Aviso de validación cuando existan correcciones o fechas por defecto -->
+          <div id="excelWarningBanner" class="hidden bg-ios-amber/12 border border-ios-amber/25 text-amber-800 dark:text-amber-300 rounded-[14px] p-3 text-xs leading-relaxed">
+            <span id="excelWarningText"></span>
+          </div>
+
+          <!-- Tabla Scrollable de Vista Previa -->
+          <div class="bg-white dark:bg-ios-secondaryDark rounded-[18px] overflow-hidden border border-black/8 dark:border-white/10 shadow-xs">
+            <div class="overflow-x-auto max-h-60">
+              <table class="w-full text-left border-collapse text-xs">
+                <thead class="sticky top-0 bg-ios-bg dark:bg-ios-cardDark text-ios-gray border-b border-black/8 dark:border-white/10">
+                  <tr>
+                    <th class="py-2.5 px-3 font-semibold">#</th>
+                    <th class="py-2.5 px-3 font-semibold">Producto</th>
+                    <th class="py-2.5 px-3 font-semibold">Lote / Cat.</th>
+                    <th class="py-2.5 px-3 font-semibold text-right">Cant.</th>
+                    <th class="py-2.5 px-3 font-semibold text-right">Costo</th>
+                    <th class="py-2.5 px-3 font-semibold text-right">Precio</th>
+                    <th class="py-2.5 px-3 font-semibold">Vencimiento</th>
+                    <th class="py-2.5 px-3 font-semibold">Validación</th>
+                  </tr>
+                </thead>
+                <tbody id="excelPreviewTbody" class="divide-y divide-black/5 dark:divide-white/5">
+                  <!-- Filas generadas dinámicamente -->
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <!-- Selector de Modo: Agregar a Existentes vs Reemplazar Inventario -->
+          <div class="bg-white dark:bg-ios-secondaryDark rounded-[16px] p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <span class="text-xs font-bold block">Modo de importación</span>
+              <span class="text-[11px] text-ios-gray">Elige si deseas sumar al inventario actual o reemplazarlo por completo.</span>
+            </div>
+            <div class="grid grid-cols-2 bg-ios-bg dark:bg-ios-cardDark p-1 rounded-[12px] shrink-0">
+              <button id="modeMergeBtn" type="button" data-import-mode="merge"
+                class="import-mode-btn px-3 py-1.5 rounded-[9px] text-xs font-bold bg-white dark:bg-ios-secondaryDark text-ios-blue shadow-xs transition">
+                Agregar a actuales
+              </button>
+              <button id="modeReplaceBtn" type="button" data-import-mode="replace"
+                class="import-mode-btn px-3 py-1.5 rounded-[9px] text-xs font-semibold text-ios-gray hover:text-black dark:hover:text-white transition">
+                Reemplazar todo
+              </button>
+            </div>
+          </div>
+
+          <!-- Botón Confirmar Importación -->
+          <button id="confirmExcelImportBtn" type="button"
+            class="w-full py-3.5 px-5 rounded-[16px] bg-ios-green hover:bg-emerald-600 text-white font-bold text-sm shadow-md shadow-ios-green/25 active:scale-[0.99] transition flex items-center justify-center gap-2">
+            <i class="ph-bold ph-check-circle text-lg"></i>
+            <span id="confirmExcelImportLabel">Confirmar Importación</span>
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- MODAL DE CONFIRMACIÓN LIGERO (Sin alert/confirm nativos)              -->
+  <!-- ===================================================================== -->
+  <div id="confirmDialogBackdrop" class="fixed inset-0 z-[60] hidden bg-black/45 backdrop-blur-xs flex items-center justify-center p-4">
+    <div class="w-full max-w-xs bg-white/95 dark:bg-ios-cardDark/95 backdrop-blur-xl rounded-[22px] overflow-hidden shadow-2xl border border-black/5 dark:border-white/10 text-center">
+      <div class="p-5">
+        <h3 id="confirmDialogTitle" class="text-base font-bold">¿Confirmar acción?</h3>
+        <p id="confirmDialogMessage" class="text-xs text-ios-gray mt-1.5 leading-relaxed">Esta acción actualizará tus datos locales.</p>
+      </div>
+      <div class="grid grid-cols-2 border-t border-black/10 dark:border-white/10 text-sm">
+        <button id="confirmDialogCancel" type="button"
+          class="py-3 font-medium text-ios-blue hover:bg-black/5 dark:hover:bg-white/5 border-r border-black/10 dark:border-white/10 transition">
+          Cancelar
+        </button>
+        <button id="confirmDialogOk" type="button"
+          class="py-3 font-bold text-ios-red hover:bg-black/5 dark:hover:bg-white/5 transition">
+          Confirmar
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- LÓGICA DE LA APLICACIÓN (VenceSmart · AlertStock iOS)                 -->
+  <!-- ===================================================================== -->
+  <script>
+    // Claves de almacenamiento en localStorage
+    const STORAGE_KEYS = {
+      BATCHES: 'vencesmart_batches_v1',
+      RESCUED: 'vencesmart_rescued_v1',
+      CURRENCY: 'vencesmart_currency_v1',
+      THEME: 'vencesmart_theme_v1',
+      INITIALIZED: 'vencesmart_initialized_v1'
+    };
+
+    // Estado global reactivo
+    let state = {
+      batches: [],
+      rescuedTotal: 0,
+      currency: 'Q',
+      filter: 'all',
+      searchQuery: '',
+      activeRescueBatchId: null,
+      activeDiscountMode: '15',
+      excelRawRows: [],
+      excelHeaders: [],
+      excelValidatedItems: [],
+      excelImportMode: 'merge'
+    };
+
+    // Utilidad para obtener fecha ISO (YYYY-MM-DD) sumando días a hoy
+    function getRelativeDateISO(daysOffset) {
+      const date = new Date();
+      date.setHours(0, 0, 0, 0);
+      date.setDate(date.getDate() + daysOffset);
+      const y = date.getFullYear();
+      const m = String(date.getMonth() + 1).padStart(2, '0');
+      const d = String(date.getDate()).padStart(2, '0');
+      return `${y}-${m}-${d}`;
+    }
+
+    // Datos iniciales realistas en Quetzales (Q) para demostración inmediata
+    function getDefaultSampleBatches() {
+      return [
+        {
+          id: 'lote-101',
+          name: 'Yogurt Griego Natural 1L',
+          batch: 'Lácteos · Lote L-08',
+          qty: 8,
+          cost: 18.50,
+          price: 26.00,
+          expiryDate: getRelativeDateISO(2) // Crítico: 2 días
+        },
+        {
+          id: 'lote-102',
+          name: 'Pan Integral Artesanal',
+          batch: 'Panadería · Lote P-14',
+          qty: 12,
+          cost: 11.00,
+          price: 16.50,
+          expiryDate: getRelativeDateISO(5) // Crítico: 5 días
+        },
+        {
+          id: 'lote-103',
+          name: 'Jugo de Naranja Natural 1.5L',
+          batch: 'Bebidas · Lote B-22',
+          qty: 15,
+          cost: 12.00,
+          price: 18.00,
+          expiryDate: getRelativeDateISO(14) // Preventivo: 14 días
+        },
+        {
+          id: 'lote-104',
+          name: 'Queso Mozzarella Rebanado 400g',
+          batch: 'Refrigerados · Lote Q-03',
+          qty: 6,
+          cost: 24.00,
+          price: 34.00,
+          expiryDate: getRelativeDateISO(22) // Preventivo: 22 días
+        },
+        {
+          id: 'lote-105',
+          name: 'Café Molido de Antigua 500g',
+          batch: 'Abarrotes · Lote C-90',
+          qty: 20,
+          cost: 32.00,
+          price: 45.00,
+          expiryDate: getRelativeDateISO(75) // Óptimo: 75 días
+        }
+      ];
+    }
+
+    // Calcular días restantes exactos respecto a hoy (00:00 local)
+    function getDaysRemaining(expiryDateStr) {
+      const today = new Date();
+      today.setHours(0, 0, 0, 0);
+      const [year, month, day] = expiryDateStr.split('-').map(Number);
+      const expiry = new Date(year, month - 1, day);
+      expiry.setHours(0, 0, 0, 0);
+      const diffMs = expiry - today;
+      return Math.round(diffMs / (1000 * 60 * 60 * 24));
+    }
+
+    // Clasificar estado semáforo según días restantes
+    function getStatusInfo(days) {
+      if (days < 0) {
+        const absDays = Math.abs(days);
+        return {
+          key: 'expired',
+          label: absDays === 1 ? 'Vencido hace 1 día' : `Vencido hace ${absDays} días`,
+          badgeBg: 'bg-zinc-500/15 text-zinc-600 dark:text-zinc-300',
+          dotColor: 'bg-zinc-500',
+          borderAccent: 'border-l-zinc-500'
+        };
+      }
+      if (days <= 7) {
+        const label = days === 0 ? 'Vence hoy' : (days === 1 ? 'Vence mañana' : `En ${days} días`);
+        return {
+          key: 'urgent',
+          label,
+          badgeBg: 'bg-ios-red/15 text-ios-red',
+          dotColor: 'bg-ios-red',
+          borderAccent: 'border-l-ios-red'
+        };
+      }
+      if (days <= 30) {
+        return {
+          key: 'upcoming',
+          label: `En ${days} días`,
+          badgeBg: 'bg-ios-amber/15 text-ios-amber',
+          dotColor: 'bg-ios-amber',
+          borderAccent: 'border-l-ios-amber'
+        };
+      }
+      return {
+        key: 'optimal',
+        label: `En ${days} días`,
+        badgeBg: 'bg-ios-green/15 text-ios-green',
+        dotColor: 'bg-ios-green',
+        borderAccent: 'border-l-ios-green'
+      };
+    }
+
+    // Formatear dinero con la moneda activa
+    function formatMoney(amount) {
+      const num = Number(amount) || 0;
+      return `${state.currency} ${num.toLocaleString('es-GT', {
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2
+      })}`;
+    }
+
+    // Formatear fecha legible (ej. 18 dic 2026)
+    function formatReadableDate(isoStr) {
+      const [y, m, d] = isoStr.split('-').map(Number);
+      const date = new Date(y, m - 1, d);
+      return date.toLocaleDateString('es-ES', { day: '2-digit', month: 'short', year: 'numeric' });
+    }
+
+    // Toast estilo Dynamic Island
+    let islandTimeout = null;
+    function showDynamicIsland(message, type = 'success') {
+      const island = document.getElementById('dynamicIsland');
+      const textEl = document.getElementById('islandText');
+      const iconEl = document.getElementById('islandIcon');
+
+      textEl.textContent = message;
+      if (type === 'warning') {
+        iconEl.className = 'flex items-center justify-center text-ios-amber text-lg';
+        iconEl.innerHTML = '<i class="ph-fill ph-warning-circle"></i>';
+      } else if (type === 'danger') {
+        iconEl.className = 'flex items-center justify-center text-ios-red text-lg';
+        iconEl.innerHTML = '<i class="ph-fill ph-trash"></i>';
+      } else {
+        iconEl.className = 'flex items-center justify-center text-ios-green text-lg';
+        iconEl.innerHTML = '<i class="ph-fill ph-check-circle"></i>';
+      }
+
+      island.classList.remove('hidden');
+      island.firstElementChild.classList.remove('animate-island');
+      void island.firstElementChild.offsetWidth; // Reiniciar animación
+      island.firstElementChild.classList.add('animate-island');
+
+      clearTimeout(islandTimeout);
+      islandTimeout = setTimeout(() => {
+        island.classList.add('hidden');
+      }, 2800);
+    }
+
+    // Diálogo de confirmación personalizado (reemplaza window.confirm)
+    function showConfirmDialog(title, message, okText = 'Confirmar', isDanger = true) {
+      return new Promise((resolve) => {
+        const backdrop = document.getElementById('confirmDialogBackdrop');
+        const titleEl = document.getElementById('confirmDialogTitle');
+        const msgEl = document.getElementById('confirmDialogMessage');
+        const okBtn = document.getElementById('confirmDialogOk');
+        const cancelBtn = document.getElementById('confirmDialogCancel');
+
+        titleEl.textContent = title;
+        msgEl.textContent = message;
+        okBtn.textContent = okText;
+        okBtn.className = `py-3 font-bold ${isDanger ? 'text-ios-red' : 'text-ios-blue'} hover:bg-black/5 dark:hover:bg-white/5 transition`;
+
+        backdrop.classList.remove('hidden');
+
+        const cleanup = (result) => {
+          backdrop.classList.add('hidden');
+          okBtn.removeEventListener('click', onOk);
+          cancelBtn.removeEventListener('click', onCancel);
+          resolve(result);
+        };
+
+        const onOk = () => cleanup(true);
+        const onCancel = () => cleanup(false);
+
+        okBtn.addEventListener('click', onOk);
+        cancelBtn.addEventListener('click', onCancel);
+      });
+    }
+
+    // Guardar estado en localStorage
+    function saveState() {
+      try {
+        localStorage.setItem(STORAGE_KEYS.BATCHES, JSON.stringify(state.batches));
+        localStorage.setItem(STORAGE_KEYS.RESCUED, String(state.rescuedTotal));
+        localStorage.setItem(STORAGE_KEYS.CURRENCY, state.currency);
+      } catch (err) {
+        console.error('Error guardando datos locales:', err);
+      }
+    }
+
+    // Cargar estado desde localStorage
+    function loadState() {
+      try {
+        const savedCurrency = localStorage.getItem(STORAGE_KEYS.CURRENCY);
+        if (savedCurrency) state.currency = savedCurrency;
+
+        const savedRescued = parseFloat(localStorage.getItem(STORAGE_KEYS.RESCUED));
+        if (!isNaN(savedRescued)) state.rescuedTotal = savedRescued;
+
+        const initialized = localStorage.getItem(STORAGE_KEYS.INITIALIZED);
+        const rawBatches = localStorage.getItem(STORAGE_KEYS.BATCHES);
+
+        if (!initialized) {
+          state.batches = getDefaultSampleBatches();
+          state.rescuedTotal = 145.00; // Valor inicial de ejemplo
+          localStorage.setItem(STORAGE_KEYS.INITIALIZED, 'true');
+          saveState();
+        } else if (rawBatches) {
+          state.batches = JSON.parse(rawBatches);
+        }
+      } catch (err) {
+        console.error('Error cargando datos locales:', err);
+        state.batches = getDefaultSampleBatches();
+      }
+    }
+
+    // Actualizar indicadores KPI y barra visual tipo iPhone Storage
+    function renderDashboard() {
+      let riskCapital = 0;
+      let riskBatchesCount = 0;
+
+      let unitsUrgent = 0;
+      let unitsUpcoming = 0;
+      let unitsOptimal = 0;
+      let unitsExpired = 0;
+
+      state.batches.forEach((b) => {
+        const days = getDaysRemaining(b.expiryDate);
+        const status = getStatusInfo(days);
+        const invested = b.cost * b.qty;
+
+        if (days <= 30) {
+          riskCapital += invested;
+          riskBatchesCount++;
+        }
+
+        if (status.key === 'urgent') unitsUrgent += b.qty;
+        else if (status.key === 'upcoming') unitsUpcoming += b.qty;
+        else if (status.key === 'optimal') unitsOptimal += b.qty;
+        else unitsExpired += b.qty;
+      });
+
+      const totalUnits = unitsUrgent + unitsUpcoming + unitsOptimal + unitsExpired;
+
+      // Actualizar tarjetas KPI
+      document.getElementById('kpiRiskAmount').textContent = formatMoney(riskCapital);
+      document.getElementById('kpiRiskSubtitle').textContent =
+        riskBatchesCount === 1
+          ? '1 lote vence en ≤30 días o vencido'
+          : `${riskBatchesCount} lotes vencen en ≤30 días o vencidos`;
+
+      document.getElementById('kpiRescuedAmount').textContent = formatMoney(state.rescuedTotal);
+      document.getElementById('kpiTotalUnits').textContent = `${totalUnits} uds`;
+
+      // Actualizar leyenda
+      document.getElementById('legendCritical').textContent = `${unitsUrgent} urg`;
+      document.getElementById('legendWarning').textContent = `${unitsUpcoming} próx`;
+      document.getElementById('legendOptimal').textContent = `${unitsOptimal} ópt`;
+      document.getElementById('legendExpired').textContent = `${unitsExpired} ven`;
+
+      // Renderizar barra segmentada
+      const bar = document.getElementById('storageBar');
+      if (totalUnits === 0) {
+        bar.innerHTML = '<div class="w-full h-full bg-transparent"></div>';
+        return;
+      }
+
+      const segments = [
+        { count: unitsUrgent, color: 'bg-ios-red', title: 'Urgentes' },
+        { count: unitsUpcoming, color: 'bg-ios-amber', title: 'Próximos' },
+        { count: unitsOptimal, color: 'bg-ios-green', title: 'Óptimos' },
+        { count: unitsExpired, color: 'bg-zinc-500', title: 'Vencidos' }
+      ].filter(s => s.count > 0);
+
+      bar.innerHTML = segments.map(seg => {
+        const pct = Math.max((seg.count / totalUnits) * 100, 4);
+        return `<div style="width: ${pct}%" title="${seg.title}: ${seg.count} uds" class="h-full ${seg.color} first:rounded-l-full last:rounded-r-full transition-all duration-500"></div>`;
+      }).join('');
+    }
+
+    // Renderizar contadores de filtros y lista de tarjetas PEPS/FIFO
+    function renderBatches() {
+      // Ordenar siempre por fecha de vencimiento más próxima (FIFO / PEPS)
+      const sorted = [...state.batches].sort((a, b) => a.expiryDate.localeCompare(b.expiryDate));
+
+      // Contar categorías
+      const counts = { all: sorted.length, urgent: 0, upcoming: 0, optimal: 0, expired: 0 };
+      sorted.forEach(item => {
+        const st = getStatusInfo(getDaysRemaining(item.expiryDate));
+        counts[st.key]++;
+      });
+
+      document.getElementById('count-all').textContent = counts.all;
+      document.getElementById('count-urgent').textContent = counts.urgent;
+      document.getElementById('count-upcoming').textContent = counts.upcoming;
+      document.getElementById('count-optimal').textContent = counts.optimal;
+      document.getElementById('count-expired').textContent = counts.expired;
+
+      // Aplicar filtro de pestaña y búsqueda
+      const query = state.searchQuery.trim().toLowerCase();
+      const filtered = sorted.filter(item => {
+        const st = getStatusInfo(getDaysRemaining(item.expiryDate));
+        const matchesTab = state.filter === 'all' || st.key === state.filter;
+        const matchesQuery = !query ||
+          item.name.toLowerCase().includes(query) ||
+          (item.batch && item.batch.toLowerCase().includes(query));
+        return matchesTab && matchesQuery;
+      });
+
+      document.getElementById('visibleCountLabel').textContent =
+        filtered.length === 1 ? '1 producto' : `${filtered.length} productos`;
+
+      const container = document.getElementById('batchesContainer');
+      const emptyState = document.getElementById('emptyState');
+
+      if (filtered.length === 0) {
+        container.innerHTML = '';
+        emptyState.classList.remove('hidden');
+        return;
+      }
+
+      emptyState.classList.add('hidden');
+
+      container.innerHTML = filtered.map(item => {
+        const days = getDaysRemaining(item.expiryDate);
+        const status = getStatusInfo(days);
+        const totalInvested = item.cost * item.qty;
+
+        return `
+          <article class="bg-ios-card dark:bg-ios-cardDark rounded-[20px] p-4 sm:p-5 shadow-ios-card border border-black/[0.03] dark:border-white/[0.06] border-l-4 ${status.borderAccent} flex flex-col justify-between gap-3.5 transition-transform hover:translate-y-[-1px]">
+            <!-- Cabecera de tarjeta -->
+            <div class="flex items-start justify-between gap-2.5">
+              <div class="min-w-0">
+                <div class="flex items-center gap-2 flex-wrap">
+                  <span class="inline-flex items-center gap-1.5 text-[11px] font-bold px-2.5 py-0.5 rounded-full ${status.badgeBg}">
+                    <span class="w-1.5 h-1.5 rounded-full ${status.dotColor}"></span>
+                    ${status.label}
+                  </span>
+                  <span class="text-[11px] text-ios-gray font-medium">
+                    Vence: ${formatReadableDate(item.expiryDate)}
+                  </span>
+                </div>
+                <h3 class="text-base font-bold mt-1.5 leading-snug truncate" title="${escapeHtml(item.name)}">
+                  ${escapeHtml(item.name)}
+                </h3>
+                <p class="text-xs text-ios-gray truncate mt-0.5">
+                  ${item.batch ? escapeHtml(item.batch) : 'Sin etiqueta de lote'}
+                </p>
+              </div>
+
+              <!-- Badge de stock disponible -->
+              <div class="bg-black/[0.04] dark:bg-white/[0.08] px-3 py-1.5 rounded-[14px] text-center shrink-0">
+                <span class="block text-base font-extrabold leading-none tabular-nums">${item.qty}</span>
+                <span class="text-[10px] font-medium text-ios-gray uppercase">uds</span>
+              </div>
+            </div>
+
+            <!-- Métricas económicas del lote -->
+            <div class="grid grid-cols-3 gap-2 bg-ios-bg/70 dark:bg-ios-secondaryDark/60 rounded-[14px] p-2.5 text-xs">
+              <div>
+                <span class="text-[10px] text-ios-gray block">Costo Ud.</span>
+                <strong class="font-semibold tabular-nums">${formatMoney(item.cost)}</strong>
+              </div>
+              <div>
+                <span class="text-[10px] text-ios-gray block">Precio Normal</span>
+                <strong class="font-semibold text-ios-blue tabular-nums">${formatMoney(item.price)}</strong>
+              </div>
+              <div class="text-right">
+                <span class="text-[10px] text-ios-gray block">Capital Lote</span>
+                <strong class="font-bold tabular-nums">${formatMoney(totalInvested)}</strong>
+              </div>
+            </div>
+
+            <!-- Botón de acción principal -->
+            <button type="button" onclick="openRescueModal('${item.id}')"
+              class="w-full py-2.5 px-4 rounded-[14px] bg-ios-blue/10 hover:bg-ios-blue text-ios-blue hover:text-white font-semibold text-xs sm:text-sm flex items-center justify-center gap-2 transition-colors active:scale-[0.99]">
+              <i class="ph-bold ph-tag text-base"></i>
+              <span>Rescatar / Ofertar</span>
+            </button>
+          </article>
+        `;
+      }).join('');
+    }
+
+    // Escapar HTML para seguridad
+    function escapeHtml(str) {
+      const div = document.createElement('div');
+      div.textContent = str;
+      return div.innerHTML;
+    }
+
+    // Renderizar toda la interfaz
+    function renderAll() {
+      document.getElementById('currencySelect').value = state.currency;
+      document.querySelectorAll('.currency-label').forEach(el => {
+        el.textContent = state.currency;
+      });
+      renderDashboard();
+      renderBatches();
+    }
+
+    // =====================================================================
+    // LÓGICA DEL MODAL BOTTOM SHEET: PLAN DE RESCATE Y PROMO
+    // =====================================================================
+    function openRescueModal(batchId) {
+      const batch = state.batches.find(b => b.id === batchId);
+      if (!batch) return;
+
+      state.activeRescueBatchId = batchId;
+      state.activeDiscountMode = '15';
+
+      const days = getDaysRemaining(batch.expiryDate);
+      const status = getStatusInfo(days);
+
+      const badgeEl = document.getElementById('rescueBadge');
+      badgeEl.className = `inline-block text-[11px] font-bold px-2.5 py-0.5 rounded-full mb-1 ${status.badgeBg}`;
+      badgeEl.textContent = `${status.label} · ${formatReadableDate(batch.expiryDate)}`;
+
+      document.getElementById('rescueProductTitle').textContent = batch.name;
+      document.getElementById('rescueCostBase').textContent = formatMoney(batch.cost);
+      document.getElementById('rescueNormalPrice').textContent = formatMoney(batch.price);
+      document.getElementById('rescueAvailableQty').textContent = `${batch.qty} uds`;
+
+      const qtyInput = document.getElementById('actionQtyInput');
+      qtyInput.max = batch.qty;
+      qtyInput.value = batch.qty; // Por defecto sugiere liquidar el lote completo, editable
+
+      updateDiscountPresetUI();
+      recalculateRescuePlan();
+
+      document.getElementById('rescueModalBackdrop').classList.remove('hidden');
+    }
+
+    function closeRescueModal() {
+      document.getElementById('rescueModalBackdrop').classList.add('hidden');
+      state.activeRescueBatchId = null;
+    }
+
+    function updateDiscountPresetUI() {
+      document.querySelectorAll('.discount-preset-btn').forEach(btn => {
+        const isSelected = btn.dataset.discount === state.activeDiscountMode;
+        if (isSelected) {
+          btn.className = 'discount-preset-btn py-2.5 px-2 rounded-[14px] text-xs font-bold border transition text-center bg-white dark:bg-ios-secondaryDark border-ios-blue text-ios-blue ring-2 ring-ios-blue/20';
+        } else {
+          btn.className = 'discount-preset-btn py-2.5 px-2 rounded-[14px] text-xs font-bold border transition text-center bg-white dark:bg-ios-secondaryDark border-black/10 dark:border-white/10 text-zinc-700 dark:text-zinc-200';
+        }
+      });
+    }
+
+    function recalculateRescuePlan() {
+      const batch = state.batches.find(b => b.id === state.activeRescueBatchId);
+      if (!batch) return;
+
+      let suggestedPrice = batch.price;
+      let promoHeadline = '';
+
+      if (state.activeDiscountMode === 'cost') {
+        suggestedPrice = batch.cost;
+        promoHeadline = `🔥 ¡OFERTA RELÁMPAGO 2x1 / PRECIO DE COSTO!`;
+      } else {
+        const pct = Number(state.activeDiscountMode);
+        suggestedPrice = batch.price * (1 - pct / 100);
+        promoHeadline = `⚡ ¡PROMO ESPECIAL CON ${pct}% DE DESCUENTO!`;
+      }
+
+      const unitMargin = suggestedPrice - batch.cost;
+      const actionQty = Math.min(Math.max(parseInt(document.getElementById('actionQtyInput').value, 10) || 1, 1), batch.qty);
+      const totalRecovery = suggestedPrice * actionQty;
+
+      document.getElementById('rescueSuggestedPrice').textContent = formatMoney(suggestedPrice);
+      document.getElementById('rescueTotalRecovery').textContent = formatMoney(totalRecovery);
+
+      const marginTag = document.getElementById('rescueMarginTag');
+      if (unitMargin > 0.009) {
+        marginTag.className = 'text-xs font-semibold px-2 py-0.5 rounded-full bg-ios-green/15 text-ios-green';
+        marginTag.textContent = `+${formatMoney(unitMargin)} ganancia/ud`;
+      } else if (Math.abs(unitMargin) <= 0.009) {
+        marginTag.className = 'text-xs font-semibold px-2 py-0.5 rounded-full bg-ios-amber/15 text-ios-amber';
+        marginTag.textContent = 'Punto de equilibrio (0 pérdida)';
+      } else {
+        marginTag.className = 'text-xs font-semibold px-2 py-0.5 rounded-full bg-ios-red/15 text-ios-red';
+        marginTag.textContent = `${formatMoney(unitMargin)} bajo costo`;
+      }
+
+      // Generar mensaje atractivo para WhatsApp / Estados
+      const message = `${promoHeadline}\nLleva *${batch.name}* a solo *${formatMoney(suggestedPrice)}* c/u (Precio normal: ${formatMoney(batch.price)}).\n⏳ ¡Últimas ${batch.qty} unidades disponibles hoy! Escríbenos para apartar el tuyo.`;
+      document.getElementById('promoMessageBox').value = message;
+
+      return { suggestedPrice, actionQty };
+    }
+
+    function adjustActionQty(delta) {
+      const batch = state.batches.find(b => b.id === state.activeRescueBatchId);
+      if (!batch) return;
+      const input = document.getElementById('actionQtyInput');
+      let val = (parseInt(input.value, 10) || 1) + delta;
+      val = Math.min(Math.max(val, 1), batch.qty);
+      input.value = val;
+      recalculateRescuePlan();
+    }
+
+    // Procesar salida por Venta/Rescate o por Merma
+    function processBatchExit(isRescued) {
+      const batchIndex = state.batches.findIndex(b => b.id === state.activeRescueBatchId);
+      if (batchIndex === -1) return;
+
+      const batch = state.batches[batchIndex];
+      const { suggestedPrice, actionQty } = recalculateRescuePlan();
+
+      if (isRescued) {
+        const earned = suggestedPrice * actionQty;
+        state.rescuedTotal += earned;
+        showDynamicIsland(`¡Rescatados ${formatMoney(earned)}!`, 'success');
+      } else {
+        showDynamicIsland(`Merma registrada (${actionQty} uds)`, 'danger');
+      }
+
+      // Descontar unidades o eliminar lote si llega a 0
+      if (actionQty >= batch.qty) {
+        state.batches.splice(batchIndex, 1);
+      } else {
+        state.batches[batchIndex].qty -= actionQty;
+      }
+
+      saveState();
+      closeRescueModal();
+      renderAll();
+    }
+
+    // =====================================================================
+    // LÓGICA DEL MODAL BOTTOM SHEET: AGREGAR NUEVO LOTE
+    // =====================================================================
+    function openAddModal() {
+      document.getElementById('addBatchForm').reset();
+      setQuickExpiry(15); // Fecha por defecto +15 días
+      document.getElementById('addModalBackdrop').classList.remove('hidden');
+      setTimeout(() => document.getElementById('prodName').focus(), 120);
+    }
+
+    function closeAddModal() {
+      document.getElementById('addModalBackdrop').classList.add('hidden');
+    }
+
+    function setQuickExpiry(daysFromToday) {
+      document.getElementById('prodExpiry').value = getRelativeDateISO(daysFromToday);
+    }
+
+    // =====================================================================
+    // EXPORTACIÓN CSV / JSON E IMPORTACIÓN
+    // =====================================================================
+    function exportToCSV() {
+      if (state.batches.length === 0) {
+        showDynamicIsland('No hay datos para exportar', 'warning');
+        return;
+      }
+
+      const headers = ['Producto', 'Lote_Categoria', 'Cantidad', `Costo_Unitario_${state.currency}`, `Precio_Normal_${state.currency}`, `Capital_Invertido_${state.currency}`, 'Fecha_Vencimiento', 'Dias_Restantes', 'Estado'];
+      const rows = [...state.batches]
+        .sort((a, b) => a.expiryDate.localeCompare(b.expiryDate))
+        .map(b => {
+          const days = getDaysRemaining(b.expiryDate);
+          const status = getStatusInfo(days);
+          return [
+            `"${b.name.replace(/"/g, '""')}"`,
+            `"${(b.batch || '').replace(/"/g, '""')}"`,
+            b.qty,
+            b.cost.toFixed(2),
+            b.price.toFixed(2),
+            (b.cost * b.qty).toFixed(2),
+            b.expiryDate,
+            days,
+            `"${status.label}"`
+          ].join(',');
+        });
+
+      const csvContent = '\uFEFF' + [headers.join(','), ...rows].join('\n');
+      const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+      downloadBlob(blob, `VenceSmart_Inventario_${getRelativeDateISO(0)}.csv`);
+      showDynamicIsland('Archivo CSV descargado', 'success');
+    }
+
+    function exportToJSON() {
+      const backup = {
+        app: 'VenceSmart',
+        exportedAt: new Date().toISOString(),
+        currency: state.currency,
+        rescuedTotal: state.rescuedTotal,
+        batches: state.batches
+      };
+      const blob = new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json' });
+      downloadBlob(blob, `VenceSmart_Respaldo_${getRelativeDateISO(0)}.json`);
+      showDynamicIsland('Respaldo JSON guardado', 'success');
+    }
+
+    function downloadBlob(blob, filename) {
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+    }
+
+    // =====================================================================
+    // MÓDULO IMPORTADOR EXCEL (.XLSX, .XLS) & CSV CON SHEETJS
+    // =====================================================================
+    const COLUMN_ALIASES = {
+      name: ['producto', 'nombre', 'item', 'articulo', 'artículo', 'descripcion', 'descripción', 'product', 'name', 'title'],
+      qty: ['cantidad', 'stock', 'unidades', 'uds', 'cant', 'existencia', 'existencias', 'qty', 'quantity', 'units'],
+      expiryDate: ['vencimiento', 'fecha_vencimiento', 'fecha vencimiento', 'caducidad', 'fecha_caducidad', 'expira', 'vence', 'expiry', 'expiration', 'expiry_date', 'expiration_date', 'due_date', 'fecha'],
+      cost: ['costo', 'costo_unitario', 'costo unitario', 'precio_costo', 'compra', 'costo_ud', 'cost', 'unit_cost', 'cost_price'],
+      price: ['precio', 'precio_venta', 'precio_normal', 'precio normal', 'venta', 'pvp', 'price', 'sale_price', 'retail_price'],
+      batch: ['lote', 'categoria', 'categoría', 'batch', 'lot', 'category', 'grupo', 'seccion', 'sección']
+    };
+
+    function openExcelModal() {
+      document.getElementById('excelModalBackdrop').classList.remove('hidden');
+    }
+
+    function closeExcelModal() {
+      document.getElementById('excelModalBackdrop').classList.add('hidden');
+    }
+
+    // Generar y descargar plantilla Excel (.xlsx) con ejemplos listos para probar
+    function downloadExcelTemplate() {
+      if (typeof XLSX === 'undefined') {
+        showDynamicIsland('Librería de Excel no disponible', 'warning');
+        return;
+      }
+
+      const templateRows = [
+        {
+          producto: 'Leche Entera Fresca 1L',
+          lote: 'Lácteos · Lote A-01',
+          cantidad: 14,
+          costo_unitario: 9.50,
+          precio_venta: 13.50,
+          fecha_vencimiento: getRelativeDateISO(4)
+        },
+        {
+          producto: 'Galletas de Avena y Miel',
+          lote: 'Snacks · Lote G-12',
+          cantidad: 24,
+          costo_unitario: 6.00,
+          precio_venta: 9.50,
+          fecha_vencimiento: getRelativeDateISO(18)
+        },
+        {
+          producto: 'Aceite Vegetal Botella 900ml',
+          lote: 'Abarrotes · Lote AC-05',
+          cantidad: 10,
+          costo_unitario: 15.00,
+          precio_venta: 21.00,
+          fecha_vencimiento: getRelativeDateISO(90)
+        }
+      ];
+
+      const worksheet = XLSX.utils.json_to_sheet(templateRows);
+      worksheet['!cols'] = [
+        { wch: 28 },
+        { wch: 22 },
+        { wch: 12 },
+        { wch: 16 },
+        { wch: 16 },
+        { wch: 20 }
+      ];
+
+      const workbook = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(workbook, worksheet, 'Inventario');
+      XLSX.writeFile(workbook, `VenceSmart_Plantilla_${getRelativeDateISO(0)}.xlsx`);
+      showDynamicIsland('Plantilla .xlsx descargada', 'success');
+    }
+
+    // Normalizar texto para detección inteligente de encabezados
+    function normalizeHeader(headerStr) {
+      return String(headerStr || '')
+        .trim()
+        .toLowerCase()
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .replace(/[^a-z0-9]+/g, '_')
+        .replace(/^_|_$/g, '');
+    }
+
+    // Detectar automáticamente el mejor índice de columna para cada campo
+    function autoDetectColumnIndex(headers, fieldKey, usedIndices = new Set()) {
+      const aliases = COLUMN_ALIASES[fieldKey] || [];
+      let bestIndex = -1;
+      let bestScore = 0;
+
+      headers.forEach((rawHeader, idx) => {
+        if (usedIndices.has(idx)) return;
+        const norm = normalizeHeader(rawHeader);
+        if (!norm) return;
+
+        for (let i = 0; i < aliases.length; i++) {
+          const aliasNorm = normalizeHeader(aliases[i]);
+          if (norm === aliasNorm) {
+            const score = 100 - i;
+            if (score > bestScore) {
+              bestScore = score;
+              bestIndex = idx;
+            }
+          } else if (norm.includes(aliasNorm) || aliasNorm.includes(norm)) {
+            const score = 60 - i;
+            if (score > bestScore) {
+              bestScore = score;
+              bestIndex = idx;
+            }
+          }
+        }
+      });
+
+      return bestIndex;
+    }
+
+    // Poblar selectores de mapeo manual y preseleccionar coincidencias automáticas
+    function populateColumnMappingSelectors(headers) {
+      const selectConfigs = [
+        { id: 'mapNameSelect', field: 'name', required: true },
+        { id: 'mapQtySelect', field: 'qty', required: true },
+        { id: 'mapExpirySelect', field: 'expiryDate', required: true },
+        { id: 'mapCostSelect', field: 'cost', required: false },
+        { id: 'mapPriceSelect', field: 'price', required: false },
+        { id: 'mapBatchSelect', field: 'batch', required: false }
+      ];
+
+      const usedByRequired = new Set();
+
+      selectConfigs.forEach(cfg => {
+        const selectEl = document.getElementById(cfg.id);
+        const optionsHtml = [];
+
+        if (!cfg.required) {
+          optionsHtml.push('<option value="">— No asignar (usar defecto) —</option>');
+        } else {
+          optionsHtml.push('<option value="">— Selecciona columna —</option>');
+        }
+
+        headers.forEach((h, idx) => {
+          const safeLabel = escapeHtml(String(h || `Columna ${idx + 1}`));
+          optionsHtml.push(`<option value="${idx}">${safeLabel}</option>`);
+        });
+
+        selectEl.innerHTML = optionsHtml.join('');
+
+        const detectedIdx = autoDetectColumnIndex(headers, cfg.field, cfg.required ? usedByRequired : new Set());
+        if (detectedIdx !== -1) {
+          selectEl.value = String(detectedIdx);
+          if (cfg.required) usedByRequired.add(detectedIdx);
+        }
+      });
+
+      document.getElementById('excelMappingSection').classList.remove('hidden');
+      document.getElementById('excelPreviewSection').classList.remove('hidden');
+    }
+
+    // Parsear fechas provenientes de Excel (número serial de Excel, Date o string YYYY-MM-DD / DD/MM/YYYY)
+    function parseExcelDate(rawValue) {
+      if (rawValue === null || rawValue === undefined || String(rawValue).trim() === '') {
+        return { isoDate: getRelativeDateISO(30), defaulted: true, reason: 'Sin fecha → +30 días' };
+      }
+
+      // 1. Número serial de Excel (ej. 46374)
+      if (typeof rawValue === 'number' && !isNaN(rawValue) && rawValue > 20000) {
+        const excelEpoch = new Date(Date.UTC(1899, 11, 30));
+        const jsDate = new Date(excelEpoch.getTime() + rawValue * 86400000);
+        if (!isNaN(jsDate.getTime())) {
+          const y = jsDate.getUTCFullYear();
+          const m = String(jsDate.getUTCMonth() + 1).padStart(2, '0');
+          const d = String(jsDate.getUTCDate()).padStart(2, '0');
+          return { isoDate: `${y}-${m}-${d}`, defaulted: false, reason: '' };
+        }
+      }
+
+      // 2. Objeto Date nativo
+      if (rawValue instanceof Date && !isNaN(rawValue.getTime())) {
+        const y = rawValue.getFullYear();
+        const m = String(rawValue.getMonth() + 1).padStart(2, '0');
+        const d = String(rawValue.getDate()).padStart(2, '0');
+        return { isoDate: `${y}-${m}-${d}`, defaulted: false, reason: '' };
+      }
+
+      const str = String(rawValue).trim();
+
+      // 3. Formato ISO YYYY-MM-DD o YYYY/MM/DD
+      const isoMatch = str.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})$/);
+      if (isoMatch) {
+        const year = Number(isoMatch[1]);
+        const month = Number(isoMatch[2]);
+        const day = Number(isoMatch[3]);
+        const check = new Date(year, month - 1, day);
+        if (check.getFullYear() === year && check.getMonth() === month - 1 && check.getDate() === day) {
+          return {
+            isoDate: `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`,
+            defaulted: false,
+            reason: ''
+          };
+        }
+      }
+
+      // 4. Formato común DD/MM/YYYY o DD-MM-YYYY
+      const dmyMatch = str.match(/^(\d{1,2})[-/](\d{1,2})[-/](\d{4})$/);
+      if (dmyMatch) {
+        const day = Number(dmyMatch[1]);
+        const month = Number(dmyMatch[2]);
+        const year = Number(dmyMatch[3]);
+        const check = new Date(year, month - 1, day);
+        if (check.getFullYear() === year && check.getMonth() === month - 1 && check.getDate() === day) {
+          return {
+            isoDate: `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`,
+            defaulted: false,
+            reason: ''
+          };
+        }
+      }
+
+      // Fecha inválida o no reconocida: asignar fecha segura por defecto (+30 días) y alertar
+      return {
+        isoDate: getRelativeDateISO(30),
+        defaulted: true,
+        reason: `Fecha "${str}" inválida → +30 días`
+      };
+    }
+
+    // Limpiar valores numéricos con símbolos de moneda o comas
+    function parseNumericCell(rawValue, fallback = 0) {
+      if (typeof rawValue === 'number' && !isNaN(rawValue)) return rawValue;
+      if (rawValue === null || rawValue === undefined) return fallback;
+      const cleaned = String(rawValue).replace(/[^0-9.-]/g, '');
+      const parsed = parseFloat(cleaned);
+      return isNaN(parsed) ? fallback : parsed;
+    }
+
+    // Construir y validar vista previa a partir del mapeo actual de columnas
+    function buildExcelPreview() {
+      const nameIdx = document.getElementById('mapNameSelect').value;
+      const qtyIdx = document.getElementById('mapQtySelect').value;
+      const expiryIdx = document.getElementById('mapExpirySelect').value;
+      const costIdx = document.getElementById('mapCostSelect').value;
+      const priceIdx = document.getElementById('mapPriceSelect').value;
+      const batchIdx = document.getElementById('mapBatchSelect').value;
+
+      const validatedItems = [];
+      let warningCount = 0;
+      let skippedEmptyCount = 0;
+
+      state.excelRawRows.forEach((row, rowIndex) => {
+        const rawName = nameIdx !== '' ? row[Number(nameIdx)] : '';
+        const nameStr = rawName !== null && rawName !== undefined ? String(rawName).trim() : '';
+
+        // Ignorar filas completamente vacías o sin nombre de producto
+        if (!nameStr) {
+          skippedEmptyCount++;
+          return;
+        }
+
+        const notes = [];
+        let hasWarning = false;
+
+        // Cantidad
+        const rawQty = qtyIdx !== '' ? row[Number(qtyIdx)] : 1;
+        let qty = Math.round(parseNumericCell(rawQty, NaN));
+        if (isNaN(qty) || qty < 1) {
+          qty = 1;
+          hasWarning = true;
+          notes.push('Cant. → 1');
+        }
+
+        // Costo unitario
+        const rawCost = costIdx !== '' ? row[Number(costIdx)] : 0;
+        let cost = parseNumericCell(rawCost, NaN);
+        if (isNaN(cost) || cost < 0) {
+          cost = 0;
+          hasWarning = true;
+          notes.push('Costo → 0.00');
+        }
+
+        // Precio normal (si no existe o es menor/igual a 0, sugiere +35% sobre costo o igual a costo)
+        const rawPrice = priceIdx !== '' ? row[Number(priceIdx)] : NaN;
+        let price = parseNumericCell(rawPrice, NaN);
+        if (isNaN(price) || price <= 0) {
+          price = cost > 0 ? Number((cost * 1.35).toFixed(2)) : 1.00;
+          hasWarning = true;
+          notes.push(`Precio → ${price.toFixed(2)}`);
+        }
+
+        // Fecha de vencimiento
+        const rawExpiry = expiryIdx !== '' ? row[Number(expiryIdx)] : '';
+        const dateResult = parseExcelDate(rawExpiry);
+        if (dateResult.defaulted) {
+          hasWarning = true;
+          notes.push(dateResult.reason);
+        }
+
+        // Lote / Categoría
+        const rawBatch = batchIdx !== '' ? row[Number(batchIdx)] : '';
+        const batchStr = rawBatch !== null && rawBatch !== undefined ? String(rawBatch).trim() : '';
+
+        if (hasWarning) warningCount++;
+
+        validatedItems.push({
+          id: `xl-${Date.now()}-${rowIndex}`,
+          name: nameStr,
+          batch: batchStr || 'Importado Excel',
+          qty,
+          cost: Number(cost.toFixed(2)),
+          price: Number(price.toFixed(2)),
+          expiryDate: dateResult.isoDate,
+          _hasWarning: hasWarning,
+          _notes: notes
+        });
+      });
+
+      state.excelValidatedItems = validatedItems;
+
+      // Actualizar resumen de validación
+      const summaryEl = document.getElementById('excelValidationSummary');
+      summaryEl.innerHTML = `
+        <span class="px-2.5 py-0.5 rounded-full bg-ios-green/15 text-ios-green">${validatedItems.length} listas</span>
+        ${warningCount > 0 ? `<span class="px-2.5 py-0.5 rounded-full bg-ios-amber/15 text-ios-amber">${warningCount} con ajustes</span>` : ''}
+        ${skippedEmptyCount > 0 ? `<span class="px-2.5 py-0.5 rounded-full bg-zinc-500/15 text-ios-gray">${skippedEmptyCount} vacías omitidas</span>` : ''}
+      `;
+
+      // Banner de advertencia si hay ajustes automáticos o filas omitidas
+      const warningBanner = document.getElementById('excelWarningBanner');
+      const warningText = document.getElementById('excelWarningText');
+      if (warningCount > 0 || skippedEmptyCount > 0) {
+        const parts = [];
+        if (warningCount > 0) {
+          parts.push(`${warningCount} fila(s) tuvieron celdas vacías o fechas inválidas y recibieron valores seguros por defecto.`);
+        }
+        if (skippedEmptyCount > 0) {
+          parts.push(`${skippedEmptyCount} fila(s) sin nombre de producto fueron omitidas.`);
+        }
+        warningText.textContent = parts.join(' ');
+        warningBanner.classList.remove('hidden');
+      } else {
+        warningBanner.classList.add('hidden');
+      }
+
+      // Renderizar filas en tabla de vista previa
+      const tbody = document.getElementById('excelPreviewTbody');
+      if (validatedItems.length === 0) {
+        tbody.innerHTML = `
+          <tr>
+            <td colspan="8" class="py-6 px-4 text-center text-ios-gray">
+              No se encontraron filas válidas con la columna de Producto seleccionada.
+            </td>
+          </tr>
+        `;
+      } else {
+        tbody.innerHTML = validatedItems.map((item, idx) => `
+          <tr class="${item._hasWarning ? 'bg-ios-amber/8' : ''}">
+            <td class="py-2 px-3 text-ios-gray tabular-nums">${idx + 1}</td>
+            <td class="py-2 px-3 font-semibold max-w-[170px] truncate" title="${escapeHtml(item.name)}">${escapeHtml(item.name)}</td>
+            <td class="py-2 px-3 text-ios-gray max-w-[130px] truncate" title="${escapeHtml(item.batch)}">${escapeHtml(item.batch)}</td>
+            <td class="py-2 px-3 text-right font-bold tabular-nums">${item.qty}</td>
+            <td class="py-2 px-3 text-right tabular-nums">${formatMoney(item.cost)}</td>
+            <td class="py-2 px-3 text-right text-ios-blue font-semibold tabular-nums">${formatMoney(item.price)}</td>
+            <td class="py-2 px-3 whitespace-nowrap tabular-nums">${item.expiryDate}</td>
+            <td class="py-2 px-3">
+              ${item._hasWarning
+                ? `<span class="inline-block text-[10px] font-bold px-2 py-0.5 rounded-full bg-ios-amber/20 text-amber-700 dark:text-amber-300" title="${escapeHtml(item._notes.join(' · '))}">${escapeHtml(item._notes[0] || 'Ajustado')}</span>`
+                : `<span class="inline-block text-[10px] font-bold px-2 py-0.5 rounded-full bg-ios-green/15 text-ios-green">OK</span>`
+              }
+            </td>
+          </tr>
+        `).join('');
+      }
+
+      // Actualizar etiqueta del botón Confirmar Importación
+      const confirmBtn = document.getElementById('confirmExcelImportBtn');
+      const confirmLabel = document.getElementById('confirmExcelImportLabel');
+      confirmBtn.disabled = validatedItems.length === 0;
+      confirmBtn.classList.toggle('opacity-50', validatedItems.length === 0);
+      confirmBtn.classList.toggle('cursor-not-allowed', validatedItems.length === 0);
+      confirmLabel.textContent = validatedItems.length > 0
+        ? `Confirmar Importación (${validatedItems.length} lotes)`
+        : 'Sin lotes válidos para importar';
+    }
+
+    // Procesar archivo seleccionado o soltado (.xlsx, .xls, .csv)
+    function handleExcelFileSelection(file) {
+      if (!file) return;
+      if (typeof XLSX === 'undefined') {
+        showDynamicIsland('No se pudo cargar el lector de Excel', 'warning');
+        return;
+      }
+
+      const reader = new FileReader();
+      reader.onload = (e) => {
+        try {
+          const data = new Uint8Array(e.target.result);
+          const workbook = XLSX.read(data, { type: 'array', cellDates: false });
+          const firstSheetName = workbook.SheetNames[0];
+          if (!firstSheetName) {
+            showDynamicIsland('El archivo no contiene hojas', 'warning');
+            return;
+          }
+
+          const worksheet = workbook.Sheets[firstSheetName];
+          const matrix = XLSX.utils.sheet_to_json(worksheet, { header: 1, defval: '' });
+
+          if (!Array.isArray(matrix) || matrix.length < 2) {
+            showDynamicIsland('El archivo debe tener encabezados y al menos 1 fila', 'warning');
+            return;
+          }
+
+          // Tomar primera fila no vacía como encabezados
+          let headerRowIndex = matrix.findIndex(r => Array.isArray(r) && r.some(cell => String(cell).trim() !== ''));
+          if (headerRowIndex === -1) headerRowIndex = 0;
+
+          const rawHeaders = matrix[headerRowIndex].map((cell, idx) => {
+            const val = String(cell || '').trim();
+            return val || `Columna ${idx + 1}`;
+          });
+
+          const dataRows = matrix.slice(headerRowIndex + 1).filter(r =>
+            Array.isArray(r) && r.some(cell => cell !== null && cell !== undefined && String(cell).trim() !== '')
+          );
+
+          if (dataRows.length === 0) {
+            showDynamicIsland('No se encontraron filas con datos', 'warning');
+            return;
+          }
+
+          state.excelHeaders = rawHeaders;
+          state.excelRawRows = dataRows;
+
+          document.getElementById('excelFileMeta').classList.remove('hidden');
+          document.getElementById('excelFileNameText').textContent = `${file.name} (${dataRows.length} filas)`;
+
+          populateColumnMappingSelectors(rawHeaders);
+          buildExcelPreview();
+          showDynamicIsland(`Leídas ${dataRows.length} filas de ${file.name}`, 'success');
+        } catch (err) {
+          console.error('Error leyendo archivo Excel/CSV:', err);
+          showDynamicIsland('No se pudo leer el archivo. Verifica el formato.', 'danger');
+        }
+      };
+      reader.readAsArrayBuffer(file);
+    }
+
+    // Confirmar y aplicar la importación al inventario principal
+    function applyExcelImport() {
+      if (!state.excelValidatedItems || state.excelValidatedItems.length === 0) {
+        showDynamicIsland('No hay lotes válidos para importar', 'warning');
+        return;
+      }
+
+      const cleanBatches = state.excelValidatedItems.map(({ _hasWarning, _notes, ...batchObj }) => batchObj);
+      const importedCount = cleanBatches.length;
+
+      if (state.excelImportMode === 'replace') {
+        state.batches = cleanBatches;
+      } else {
+        state.batches = [...state.batches, ...cleanBatches];
+      }
+
+      saveState();
+      renderAll();
+      closeExcelModal();
+
+      const modeText = state.excelImportMode === 'replace' ? 'Inventario reemplazado' : 'Agregados al inventario';
+      showDynamicIsland(`${importedCount} lote(s) importados · ${modeText}`, 'success');
+    }
+
+    // =====================================================================
+    // INICIALIZACIÓN Y EVENT LISTENERS
+    // =====================================================================
+    document.addEventListener('DOMContentLoaded', () => {
+      // Tema claro / oscuro
+      const savedTheme = localStorage.getItem(STORAGE_KEYS.THEME);
+      if (savedTheme === 'dark' || (!savedTheme && window.matchMedia('(prefers-color-scheme: dark)').matches)) {
+        document.documentElement.classList.add('dark');
+        document.getElementById('themeIcon').className = 'ph-bold ph-sun text-lg text-amber-400';
+      }
+
+      document.getElementById('themeToggleBtn').addEventListener('click', () => {
+        const isDark = document.documentElement.classList.toggle('dark');
+        localStorage.setItem(STORAGE_KEYS.THEME, isDark ? 'dark' : 'light');
+        document.getElementById('themeIcon').className = isDark
+          ? 'ph-bold ph-sun text-lg text-amber-400'
+          : 'ph-bold ph-moon text-lg';
+      });
+
+      // Cargar datos iniciales
+      loadState();
+      renderAll();
+
+      // Cambio instantáneo de moneda
+      document.getElementById('currencySelect').addEventListener('change', (e) => {
+        state.currency = e.target.value;
+        saveState();
+        renderAll();
+        if (state.activeRescueBatchId) recalculateRescuePlan();
+        showDynamicIsland(`Moneda cambiada a ${state.currency}`, 'success');
+      });
+
+      // Búsqueda en tiempo real
+      const searchInput = document.getElementById('searchInput');
+      const clearSearchBtn = document.getElementById('clearSearchBtn');
+      searchInput.addEventListener('input', (e) => {
+        state.searchQuery = e.target.value;
+        clearSearchBtn.classList.toggle('hidden', !state.searchQuery);
+        renderBatches();
+      });
+
+      clearSearchBtn.addEventListener('click', () => {
+        searchInput.value = '';
+        state.searchQuery = '';
+        clearSearchBtn.classList.add('hidden');
+        renderBatches();
+      });
+
+      // Segmented Control (Filtros)
+      document.querySelectorAll('.filter-tab').forEach(tab => {
+        tab.addEventListener('click', () => {
+          state.filter = tab.dataset.filter;
+          document.querySelectorAll('.filter-tab').forEach(t => {
+            t.className = 'filter-tab flex-1 min-w-fit px-3.5 py-1.5 rounded-[10px] text-xs sm:text-[13px] font-semibold transition-all text-ios-gray hover:text-black dark:hover:text-white';
+          });
+          tab.className = 'filter-tab flex-1 min-w-fit px-3.5 py-1.5 rounded-[10px] text-xs sm:text-[13px] font-semibold transition-all bg-white dark:bg-ios-secondaryDark shadow-sm text-black dark:text-white';
+          renderBatches();
+        });
+      });
+
+      // Botones para abrir Modal Agregar Lote
+      document.getElementById('openAddModalDesktop').addEventListener('click', openAddModal);
+      document.getElementById('openAddModalMobile').addEventListener('click', openAddModal);
+
+      // Submit formulario Agregar Lote
+      document.getElementById('addBatchForm').addEventListener('submit', (e) => {
+        e.preventDefault();
+        const name = document.getElementById('prodName').value.trim();
+        const batch = document.getElementById('prodBatch').value.trim();
+        const qty = parseInt(document.getElementById('prodQty').value, 10);
+        const cost = parseFloat(document.getElementById('prodCost').value);
+        const price = parseFloat(document.getElementById('prodPrice').value);
+        const expiryDate = document.getElementById('prodExpiry').value;
+
+        if (!name || isNaN(qty) || qty < 1 || isNaN(cost) || isNaN(price) || !expiryDate) {
+          showDynamicIsland('Revisa los campos obligatorios', 'warning');
+          return;
+        }
+
+        state.batches.push({
+          id: 'lote-' + Date.now(),
+          name,
+          batch,
+          qty,
+          cost,
+          price,
+          expiryDate
+        });
+
+        saveState();
+        closeAddModal();
+        renderAll();
+        showDynamicIsland('Lote agregado correctamente', 'success');
+      });
+
+      // Eventos dentro del Modal de Rescate
+      document.querySelectorAll('.discount-preset-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          state.activeDiscountMode = btn.dataset.discount;
+          updateDiscountPresetUI();
+          recalculateRescuePlan();
+        });
+      });
+
+      document.getElementById('actionQtyInput').addEventListener('input', recalculateRescuePlan);
+
+      // Copiar mensaje promocional con fallback compatible con iframes
+      document.getElementById('copyPromoBtn').addEventListener('click', () => {
+        const textarea = document.getElementById('promoMessageBox');
+        textarea.select();
+        textarea.setSelectionRange(0, 99999);
+        try {
+          document.execCommand('copy');
+          showDynamicIsland('Mensaje copiado al portapapeles', 'success');
+        } catch (err) {
+          showDynamicIsland('No se pudo copiar automáticamente', 'warning');
+        }
+      });
+
+      document.getElementById('confirmRescuedBtn').addEventListener('click', () => processBatchExit(true));
+      document.getElementById('confirmWasteBtn').addEventListener('click', () => processBatchExit(false));
+
+      // Cerrar modales al tocar el fondo oscuro
+      document.getElementById('rescueModalBackdrop').addEventListener('click', (e) => {
+        if (e.target === e.currentTarget) closeRescueModal();
+      });
+      document.getElementById('addModalBackdrop').addEventListener('click', (e) => {
+        if (e.target === e.currentTarget) closeAddModal();
+      });
+
+      // Reiniciar marcador de Dinero Rescatado
+      document.getElementById('resetRescuedBtn').addEventListener('click', async () => {
+        const ok = await showConfirmDialog(
+          'Reiniciar Dinero Rescatado',
+          '¿Deseas poner en cero el acumulado de dinero rescatado?',
+          'Reiniciar',
+          true
+        );
+        if (ok) {
+          state.rescuedTotal = 0;
+          saveState();
+          renderDashboard();
+          showDynamicIsland('Contador reiniciado a 0', 'success');
+        }
+      });
+
+      // Exportaciones e Importación
+      document.getElementById('exportCsvBtn').addEventListener('click', exportToCSV);
+      document.getElementById('exportJsonBtn').addEventListener('click', exportToJSON);
+
+      // Importador Excel (.xlsx, .xls) & CSV
+      document.getElementById('downloadTemplateBtn').addEventListener('click', downloadExcelTemplate);
+      document.getElementById('openExcelModalBtn').addEventListener('click', openExcelModal);
+
+      const excelDropZone = document.getElementById('excelDropZone');
+      const excelFileInput = document.getElementById('excelFileInput');
+
+      excelDropZone.addEventListener('click', () => excelFileInput.click());
+      excelFileInput.addEventListener('change', (e) => {
+        if (e.target.files && e.target.files[0]) {
+          handleExcelFileSelection(e.target.files[0]);
+        }
+        e.target.value = '';
+      });
+
+      ['dragenter', 'dragover'].forEach(evtName => {
+        excelDropZone.addEventListener(evtName, (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          excelDropZone.classList.add('border-ios-blue', 'bg-ios-blue/5');
+        });
+      });
+
+      ['dragleave', 'drop'].forEach(evtName => {
+        excelDropZone.addEventListener(evtName, (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          excelDropZone.classList.remove('border-ios-blue', 'bg-ios-blue/5');
+        });
+      });
+
+      excelDropZone.addEventListener('drop', (e) => {
+        const droppedFile = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+        if (droppedFile) {
+          handleExcelFileSelection(droppedFile);
+        }
+      });
+
+      document.querySelectorAll('.excel-map-select').forEach(sel => {
+        sel.addEventListener('change', () => {
+          if (state.excelRawRows.length > 0) {
+            buildExcelPreview();
+          }
+        });
+      });
+
+      document.querySelectorAll('.import-mode-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          state.excelImportMode = btn.dataset.importMode;
+          document.querySelectorAll('.import-mode-btn').forEach(b => {
+            const active = b.dataset.importMode === state.excelImportMode;
+            b.className = active
+              ? 'import-mode-btn px-3 py-1.5 rounded-[9px] text-xs font-bold bg-white dark:bg-ios-secondaryDark text-ios-blue shadow-xs transition'
+              : 'import-mode-btn px-3 py-1.5 rounded-[9px] text-xs font-semibold text-ios-gray hover:text-black dark:hover:text-white transition';
+          });
+        });
+      });
+
+      document.getElementById('confirmExcelImportBtn').addEventListener('click', applyExcelImport);
+
+      document.getElementById('excelModalBackdrop').addEventListener('click', (e) => {
+        if (e.target === e.currentTarget) closeExcelModal();
+      });
+
+      document.getElementById('importJsonInput').addEventListener('change', (e) => {
+        const file = e.target.files[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = (event) => {
+          try {
+            const parsed = JSON.parse(event.target.result);
+            if (!parsed || !Array.isArray(parsed.batches)) {
+              throw new Error('Formato inválido');
+            }
+            state.batches = parsed.batches;
+            if (typeof parsed.rescuedTotal === 'number') state.rescuedTotal = parsed.rescuedTotal;
+            if (parsed.currency) state.currency = parsed.currency;
+            saveState();
+            renderAll();
+            showDynamicIsland('Inventario restaurado desde JSON', 'success');
+          } catch (err) {
+            showDynamicIsland('Archivo JSON no válido', 'danger');
+          }
+          e.target.value = '';
+        };
+        reader.readAsText(file);
+      });
+
+      // Restaurar datos de ejemplo
+      document.getElementById('loadDemoBtn').addEventListener('click', async () => {
+        const ok = await showConfirmDialog(
+          'Restaurar ejemplos',
+          'Se reemplazarán los lotes actuales por los 5 productos de demostración en Quetzales.',
+          'Restaurar',
+          false
+        );
+        if (ok) {
+          state.batches = getDefaultSampleBatches();
+          state.rescuedTotal = 145.00;
+          saveState();
+          renderAll();
+          showDynamicIsland('Ejemplos cargados', 'success');
+        }
+      });
+
+      // Vaciar todo el inventario
+      document.getElementById('clearAllBtn').addEventListener('click', async () => {
+        const ok = await showConfirmDialog(
+          'Vaciar inventario',
+          'Se eliminarán todos los lotes guardados. Asegúrate de haber descargado un respaldo antes.',
+          'Vaciar todo',
+          true
+        );
+        if (ok) {
+          state.batches = [];
+          saveState();
+          renderAll();
+          showDynamicIsland('Inventario vaciado', 'warning');
+        }
+      });
+    });
+  </script>
+</body>
+</html>
